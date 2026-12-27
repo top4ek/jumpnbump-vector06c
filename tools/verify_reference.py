@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
-from assets import SPAWNS, original, animation_silhouette
+from assets import SPAWNS, animation_silhouette
 from dos_reference import build, trace
 from emulator import Emulator
 
@@ -81,7 +81,7 @@ def check_case(name, initial, actions, checkpoints, executable, mask, target=2):
 
 def main():
     executable=build(ROOT/'vendor/jnb-src.zip',ROOT/'build/dos-reference')
-    mask=[animation_silhouette(original(),pose) for pose in range(16) if (pose & 7) != 1]
+    mask=[animation_silhouette(pose) for pose in range(16) if (pose & 7) != 1]
     check_case('ground-right-release',{},[2]*20+[0]*20,[1,8,20,25,40],executable,mask,target=0)
     check_case('ground-reversal',{},[2]*12+[1]*16+[3]*10,[12,16,28,38],executable,mask,target=0)
     check_case('full-jump',{},[4]*45+[0]*20,[1,8,16,23,35,45,65],executable,mask)

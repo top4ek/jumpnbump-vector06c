@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 from emulator import Emulator
 from verify_reference import visible_pixels
-from assets import animation_silhouette, original
+from assets import animation_silhouette
 ROOT = Path(__file__).resolve().parents[1]
 COLORS = [(224,0,0),(224,224,0),(224,0,192)]
 
@@ -52,7 +52,7 @@ def at_position(observed, player, x, y, poses=None):
     occluders = set().union(*observed[player+1:])
     for pose in poses:
         pixels = {(int(x)*256//352+2+dx, int(y)+4+dy)
-                  for dy,row in enumerate(animation_silhouette(original(),pose))
+                  for dy,row in enumerate(animation_silhouette(pose))
                   for dx,value in enumerate(row) if value}
         if observed[player] == pixels - occluders:
             return True

@@ -3,7 +3,7 @@
 from pathlib import Path
 import subprocess
 from emulator import Emulator
-from assets import original, animation_silhouette
+from assets import animation_silhouette
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -111,11 +111,10 @@ def silhouette_shape(rows):
 
 
 def main():
-    resources = original()
     def expect(name, actions, pose, players=None, **kwargs):
         frame = fixture(actions, players, **kwargs)
         observed = shape(frame)
-        expected = silhouette_shape(animation_silhouette(resources, pose))
+        expected = silhouette_shape(animation_silhouette(pose))
         assert observed == expected, f'{name}: expected pose {pose}; missing {expected-observed}, extra {observed-expected}'
         return frame
     expect('idle', [(0,0,0)], 0)
@@ -157,15 +156,15 @@ def main():
            [(176,223,0,2),(64,224,0,0),(272,224,0,0)])
     expect('landing immediately idles', [(0,0,0)], 0,
            [(176,223,0,2),(64,224,0,0),(272,224,0,0)])
-    expect('legacy corpse during left-facing death', [(1,0,0)]*7+[(0,0,0)], 1, death_tick=7)
+    expect('corpse during left-facing death', [(1,0,0)]*7+[(0,0,0)], 1, death_tick=7)
     respawn = shape(fixture([(1,0,0)]*7+[(0,0,0)]*5, death_tick=7))
-    assert respawn in [silhouette_shape(animation_silhouette(resources,p)) for p in (8,14,15)], 'Respawn without direction must retain the last facing, not a corpse or old run frame'
+    assert respawn in [silhouette_shape(animation_silhouette(p)) for p in (8,14,15)], 'Respawn without direction must retain the last facing, not a corpse or old run frame'
     for count in (2,3):
         actions = [(2,0,0)]*7+[(2,1,0)]*3
         frame = expect('independent phase', actions, 3, count=count)
-        assert shape(frame,(224,224,0)) == silhouette_shape(animation_silhouette(resources,10)), 'Second rabbit must start its own run cycle'
+        assert shape(frame,(224,224,0)) == silhouette_shape(animation_silhouette(10)), 'Second rabbit must start its own run cycle'
         if count == 3:
-            assert shape(frame,(224,0,192)) == silhouette_shape(animation_silhouette(resources,0)), 'Third rabbit remains idle'
+            assert shape(frame,(224,0,192)) == silhouette_shape(animation_silhouette(0)), 'Third rabbit remains idle'
     fast = expect('frequent drawing', [(2,0,0)]*19, 5)
     sparse = expect('sparse drawing', [(2,0,0)]*19, 5, render_every=0)
     assert fast['pixels'] == sparse['pixels'], 'Animation and final composition must not depend on render cadence'
