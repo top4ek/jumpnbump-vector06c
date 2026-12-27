@@ -14,7 +14,8 @@
 
 - Stock 8080-compatible Vector-06C, 3 MHz, 64 KiB, no peripherals. First release: one arena, 2–3 players, two layouts. Preserve signed 16.16 physics independent of rendering, nonblocking VI53 effects and the 352×256 logical arena unless explicitly revisited in an issue.
 - Prioritize correct mechanics, responsive controls, stable motion, readability, sound, then decoration. Revisit tradeoffs with measurements. No fixed FPS requirement. Emulation cannot establish hardware ghosting, tearing or audio quality.
-- Use system `v6asm` and `v6emul` from `PATH`. Keep `build/`, `vendor/jnb-src.zip`, local captures and private notes out of commits. Keep private paths out of GitHub. Publish a verified root `jumpnbump.rom` only after [redistribution clearance](https://github.com/top4ek/jumpnbump-vector06c/issues/4); thereafter refresh it when game bytes change.
+- Use system `v6asm` and `v6emul` from `PATH`. Keep `build/`, `vendor/jnb-src.zip`, local captures and private notes out of commits. Keep private paths out of GitHub.
+- **Before committing game source, shipping assets or generator changes:** keep the ROM out of Git until affirmative [redistribution clearance](https://github.com/top4ek/jumpnbump-vector06c/issues/4) for all inputs. Issue closure alone is not clearance. After clearance, rebuild with `make -B all`, run the affected checks, copy `build/jumpnbump.rom` to `jumpnbump.rom` beside `README.md`, and run `cmp build/jumpnbump.rom jumpnbump.rom`. Include the updated root ROM in the **same commit** as the source changes. If identical to the tracked ROM, record the matching hash instead.
 
 ## Read before working on
 
