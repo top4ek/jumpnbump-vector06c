@@ -18,11 +18,11 @@
 
 ## Read before working on
 
-- [Assembler, listing or ROM startup](docs/agent-skills/vector-toolchain/SKILL.md)
-- [IPC, key injection or frame capture](docs/agent-skills/vector-emulator-debug/SKILL.md)
-- [Gameplay bug, collision or input regression](docs/agent-skills/vector-emulator-repro/SKILL.md)
-- [Instruction selection or hot loop changes](docs/agent-skills/vector-8080-optimization/SKILL.md)
-- [ROM size, stack or RAM layout](docs/agent-skills/vector-memory/SKILL.md)
-- [Cycle budget, latency or visible cadence](docs/agent-skills/vector-performance/SKILL.md)
-- [Bitplanes, sprite overlap, pose or HUD damage](docs/agent-skills/vector-rendering/SKILL.md)
-- [VI53 effect timing or silence](docs/agent-skills/vector-audio/SKILL.md)
+- [Assembler, listing or ROM startup](.agents/skills/vector-toolchain/SKILL.md)
+- [IPC, key injection or frame capture](.agents/skills/vector-emulator-debug/SKILL.md)
+- [Gameplay bug, collision or input regression](.agents/skills/vector-emulator-repro/SKILL.md)
+- [Instruction selection or hot loop changes](.agents/skills/vector-8080-optimization/SKILL.md)
+- [ROM size, stack or RAM layout](.agents/skills/vector-memory/SKILL.md)
+- [Cycle budget, latency or visible cadence](.agents/skills/vector-performance/SKILL.md)
+- [Bitplanes, sprite overlap, pose or HUD damage](.agents/skills/vector-rendering/SKILL.md)
+- [VI53 effect timing or silence](.agents/skills/vector-audio/SKILL.md)
