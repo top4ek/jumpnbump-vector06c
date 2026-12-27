@@ -1,8 +1,4 @@
-"""IPC adapter for the installed v6emul 2026.04.28 (legacy MessagePack API).
-
-Official source: https://github.com/parallelno/v6emul
-The installed version predates GET_SERVER_INFO; unknown commands can crash it.
-"""
+"""System v6emul IPC v2. Key codes follow v6core's core/keyboard.h."""
 import socket
 import struct
 import subprocess
@@ -11,12 +7,12 @@ import time
 import msgpack
 
 
+LEFT, UP, RIGHT = 0x25, 0x26, 0x27
+TAB, ENTER, ESCAPE, LBRACKET = 9, 13, 27, 0xDB
+
+
 class Emulator:
     def __init__(self, rom):
-        version = subprocess.run(["v6emul", "--version"], capture_output=True,
-                                 text=True, check=True, timeout=5)
-        if "2026.04.28" not in version.stdout + version.stderr:
-            raise RuntimeError("IPC client requires v6emul 2026.04.28; adapt and verify keyboard codes for another version")
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             port = reservation.getsockname()[1]
@@ -35,6 +31,12 @@ class Emulator:
                         raise RuntimeError("v6emul IPC did not start")
                     time.sleep(.02)
             self.connection.settimeout(15)
+            info = self.request(-5)
+            if info.get("protocolVersion") != 2:
+                raise RuntimeError(f"Expected v6emul IPC v2, got {info.get('protocolVersion')}")
+            missing = {-5, -3, 2, 4, 16, 47, 50}.difference(info.get("commands", []))
+            if missing:
+                raise RuntimeError(f"v6emul lacks IPC commands: {sorted(missing)}")
             self.request(2)
         except BaseException:
             self.close()
@@ -68,9 +70,9 @@ class Emulator:
     def start_match(self):
         """Start the default match through the public keyboard/menu boundary."""
         self.frames(120)
-        self.request(47, {"scancode":57,"action":1})
+        self.request(47, {"scancode": ENTER, "action": 1})
         self.frames(8)
-        self.request(47, {"scancode":57,"action":0})
+        self.request(47, {"scancode": ENTER, "action": 0})
         self.frames(100)
 
     def frame(self):
@@ -82,8 +84,15 @@ class Emulator:
 
     def close(self):
         if hasattr(self, "connection"):
-            self.connection.close()
-        self.process.terminate()
+            try:
+                self.connection.settimeout(1)
+                self.request(4)
+            except (OSError, EOFError, RuntimeError, ValueError):
+                self.process.terminate()
+            finally:
+                self.connection.close()
+        else:
+            self.process.terminate()
         try:
             self.process.wait(timeout=3)
         except subprocess.TimeoutExpired:

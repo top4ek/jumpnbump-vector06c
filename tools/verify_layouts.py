@@ -6,16 +6,15 @@ physics, IRQ and renderer are assembled unchanged. No RAM observation/injection.
 """
 from pathlib import Path
 import subprocess
-from emulator import Emulator
+from emulator import LBRACKET, LEFT, RIGHT, UP, Emulator
 from verify_motion import bounds
 
 ROOT = Path(__file__).resolve().parents[1]
 COLORS = [(224,0,0), (224,224,0), (224,0,192)]
-# Installed legacy v6emul KeyCode, verified from keyboard.h/keyboard.cpp at
-# 22560eb5a6adea3045807d97059b121c77b62d68; tuples are left,right,jump.
+# Per player: left, right, jump.
 LAYOUTS = (
-    ((62,63,60), (0,3,22), (9,11,8)),
-    ((62,63,60), (5,22,2), (14,3,39)),
+    ((LEFT, RIGHT, UP), tuple(b"ADW"), tuple(b"JLI")),
+    ((LEFT, RIGHT, UP), tuple(b"FWC"), (ord("O"), ord("D"), LBRACKET)),
 )
 
 

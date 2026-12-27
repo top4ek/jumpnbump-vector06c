@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """User-visible movement: a held direction moves one rabbit and restores its old pixels."""
 from pathlib import Path
-from emulator import Emulator
+from emulator import RIGHT, Emulator
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -23,7 +23,7 @@ def main():
         emulator.start_match()
         before = emulator.frame()
         red0 = bounds(before, (224,0,0))
-        emulator.request(47, {"scancode": 63, "action": 1})  # Right arrow in installed legacy API
+        emulator.request(47, {"scancode": RIGHT, "action": 1})
         emulator.frames(20)
         after = emulator.frame()
         red1 = bounds(after, (224,0,0))
@@ -32,7 +32,7 @@ def main():
         for rgb in [(224,224,0), (224,0,192)]:
             if bounds(before,rgb) != bounds(after,rgb):
                 raise AssertionError("Another player moved in response to right arrow")
-        emulator.request(47, {"scancode": 63, "action": 0})
+        emulator.request(47, {"scancode": RIGHT, "action": 0})
         emulator.frames(20)
         stopped = emulator.frame()
         final = bounds(stopped,(224,0,0))

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the emulated keyboard matrix through injection and visible bars, independent of the game roster."""
 from pathlib import Path
-from emulator import Emulator
+from emulator import LBRACKET, LEFT, RIGHT, UP, Emulator
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -25,13 +25,13 @@ def visible_rows(emulator):
 def main():
     # Matrix positions from the Vector keyboard specification, not scanner state.
     scenarios = [
-        ([0], [0, 0, 0, 0, 2, 0, 0, 0]),
-        ([0, 3, 22, 9, 11, 8, 62, 60], [48, 0, 0, 0, 18, 22, 128, 0]),
+        ([ord("A")], [0, 0, 0, 0, 2, 0, 0, 0]),
+        ([LEFT, UP, *b"ADWJLI"], [48, 0, 0, 0, 18, 22, 128, 0]),
         # Raw eight-key matrix chords across columns/rows, not game-player modes.
-        ([62,60,0,22,9,8,5,19], [48,0,0,0,66,6,144,0]),
-        ([63,60,3,22,11,8,7,19], [96,0,0,0,16,19,144,0]),
-        ([62,60,5,2,14,39,0,4], [48,0,0,0,106,128,0,8]),
-        ([63,60,22,2,3,39,17,4], [96,0,0,0,56,0,132,8]),
+        ([LEFT, UP, *b"AWJIFT"], [48,0,0,0,66,6,144,0]),
+        ([RIGHT, UP, *b"DWLIHT"], [96,0,0,0,16,19,144,0]),
+        ([LEFT, UP, LBRACKET, *b"FCOAE"], [48,0,0,0,106,128,0,8]),
+        ([RIGHT, UP, LBRACKET, *b"WCDRE"], [96,0,0,0,56,0,132,8]),
     ]
     with Emulator(ROOT / "build/input-probe.rom") as emulator:
         emulator.frames(30)

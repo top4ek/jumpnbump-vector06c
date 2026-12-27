@@ -41,7 +41,7 @@ check-players: build/jumpnbump.rom
 
 # Headless run; visual frame capture is available through the IPC client.
 run: all
-	v6emul -rom build/jumpnbump.rom -load-addr 256 -speed 100%
+	v6emul -rom build/jumpnbump.rom -load-addr 256 -speed 100% -run-frames 120 --dump-cpu
 
 check-reference: build/jumpnbump.rom
 	python3 tools/verify_reference.py
