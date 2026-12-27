@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Keyboard -> running ROM -> visible rabbits, for both predefined layouts.
 
-Fixture ROMs provide a startup layout, isolated spawns and a flat floor; game keyboard,
-physics, IRQ and renderer are assembled unchanged. No RAM observation/injection.
+The shipping ROM exercises menu selection and restart on the real arena.
+Flat-floor fixtures isolate both directions and conflicting keys. No RAM access.
 """
 from pathlib import Path
 import subprocess
-from emulator import LBRACKET, LEFT, RIGHT, UP, Emulator
+from emulator import ENTER, ESCAPE, TAB, LBRACKET, LEFT, RIGHT, UP, Emulator
+from verify_ui import press, visible
 from verify_motion import bounds
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +56,60 @@ def keys(emulator, codes, down):
 def positions(emulator, count=3):
     frame = emulator.frame()
     return [bounds(frame,color) for color in COLORS[:count]]
+
+
+def check_menu(count, layout):
+    mapping = LAYOUTS[layout][:count]
+    right = [t[1] for t in mapping]
+    jump = [t[2] for t in mapping]
+    with Emulator(ROOT / 'build/jumpnbump.rom') as emu:
+        emu.frames(120)
+        # Compare the title independently of the selected count and layout.
+        title_rows = slice(40 * 512 * 4, 48 * 512 * 4)
+        title = emu.frame()['pixels'][title_rows]
+        press(emu, ord(str(count)))
+        if layout:
+            press(emu, TAB)
+        press(emu, ENTER)
+        emu.frames(100)
+        start = emu.frame()
+        assert start['pixels'][title_rows] != title, (count, layout, 'start')
+        assert not any(visible(emu, color) for color in COLORS[count:]), (count, layout, 'inactive player')
+        keys(emu, right, True)
+        emu.frames(10)
+        running = positions(emu, count)
+        for color, (x, *_) in zip(COLORS, running):
+            assert x > bounds(start, color)[0] + 2, (count, layout, color, 'right')
+
+        # JIFFY starts near the top and quickly leaves the screen. Observe
+        # each round-robin draw before clipping hides the whole silhouette.
+        keys(emu, jump, True)
+        rising = set()
+        try:
+            for _ in range(7):
+                emu.frames(1)
+                frame = emu.frame()
+                for color, (_, y, *_) in zip(COLORS, running):
+                    if color not in rising and bounds(frame, color)[1] <= y - 3:
+                        rising.add(color)
+                if len(rising) == count:
+                    break
+        finally:
+            keys(emu, right + jump, False)
+        assert len(rising) == count, (count, layout, 'right+jump', rising)
+
+        emu.frames(100)
+        settled = positions(emu, count)
+        emu.frames(20)
+        assert positions(emu, count) == settled, (count, layout, 'release')
+        press(emu, ESCAPE)
+        emu.frames(100)
+        assert emu.frame()['pixels'][title_rows] == title, (count, layout, 'Escape')
+        assert not any(visible(emu, color) for color in COLORS[:2]), (count, layout, 'still playing')
+        press(emu, ENTER)
+        emu.frames(100)
+        assert emu.frame()['pixels'] == start['pixels'], (count, layout, 'restart including HUD')
+    print(f'PASS: shipping ROM, {count} players, layout {layout}, right+jump, release, Escape, restart')
 
 
 def check_count(count):
@@ -120,4 +175,6 @@ def check_count(count):
 
 if __name__ == '__main__':
     for count in (2,3):
+        for layout in range(len(LAYOUTS)):
+            check_menu(count, layout)
         check_count(count)
