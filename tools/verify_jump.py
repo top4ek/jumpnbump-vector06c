@@ -10,12 +10,12 @@ def main():
     with Emulator(ROOT / "build/jumpnbump.rom") as emulator:
         emulator.start_match()
         start = bounds(emulator.frame(), (224,0,192))
-        emulator.request(47, {"scancode": 8, "action": 1})  # I: FIZZ jump
+        emulator.request(47, {"scancode": ord("I"), "action": 1})
         emulator.frames(12)
         rise = bounds(emulator.frame(), (224,0,192))
         if not 5 <= start[1] - rise[1] <= 55:
             raise AssertionError(f"Jump did not lift rabbit: {start} -> {rise}")
-        emulator.request(47, {"scancode": 8, "action": 0})
+        emulator.request(47, {"scancode": ord("I"), "action": 0})
         emulator.frames(60)
         land = bounds(emulator.frame(), (224,0,192))
         if land != start:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check independent three-player movement and a six-key chord in the running ROM."""
 from pathlib import Path
-from emulator import Emulator
+from emulator import RIGHT, UP, Emulator
 from verify_motion import bounds
 ROOT = Path(__file__).resolve().parents[1]
 COLORS = [(224,0,0), (224,224,0), (224,0,192)]
@@ -12,8 +12,8 @@ def main():
         emulator.start_match()
         frame = emulator.frame()
         before = [bounds(frame,color) for color in COLORS]
-        directions = [63,3,11]  # right, D, L in legacy API
-        jumps = [60,22,8]       # up, W, I
+        directions = [RIGHT, ord("D"), ord("L")]
+        jumps = [UP, ord("W"), ord("I")]
         for key in directions:
             emulator.request(47, {"scancode":key,"action":1})
         emulator.frames(12)

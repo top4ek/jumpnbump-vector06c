@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Menu, start and restart via keyboard and visible ROM frames only."""
 from pathlib import Path
-from emulator import Emulator
+from emulator import ENTER, ESCAPE, TAB, Emulator
 from verify_motion import bounds
 ROOT = Path(__file__).resolve().parents[1]
 COLORS = [(224,0,0), (224,224,0), (224,0,192), (0,224,192)]
@@ -29,41 +29,41 @@ def main():
         emu.frames(120)
         assert not any(visible(emu,c) for c in (COLORS[0],COLORS[1],COLORS[3])), 'Startup must show menu, not active rabbits'
         menu = emu.frame()['pixels']
-        press(emu,28)  # 2
-        press(emu,56)  # TAB: native layout
+        press(emu, ord("2"))
+        press(emu, TAB)  # Native layout
         selected = emu.frame()['pixels']
         assert selected != menu, 'Menu must visibly report count and layout'
-        press(emu,57)  # Enter
+        press(emu, ENTER)
         emu.frames(100)
         assert all(visible(emu,c) for c in COLORS[:2]), 'Two-player start missing rabbits'
         assert not any(visible(emu,c) for c in COLORS[2:]), 'Inactive rabbits must stay hidden'
         # Native second-player right=W, PC right=D. The first player always uses arrows.
         before = bounds(emu.frame(),COLORS[1])
-        emu.request(47,{'scancode':22,'action':1})
+        emu.request(47,{'scancode':ord("W"),'action':1})
         emu.frames(16)
         after = bounds(emu.frame(),COLORS[1])
         assert after[0] > before[0], (before,after,'native layout movement')
-        emu.request(47,{'scancode':22,'action':0})
-        press(emu,59)  # Escape: menu
+        emu.request(47,{'scancode':ord("W"),'action':0})
+        press(emu, ESCAPE)
         assert not any(visible(emu,c) for c in (COLORS[0],COLORS[1],COLORS[3])), 'Escape must return to menu'
-        press(emu,29)  # 3
-        press(emu,57)
+        press(emu, ord("3"))
+        press(emu, ENTER)
         emu.frames(100)
         assert all(visible(emu,c) for c in COLORS[:3]), 'Three-player start missing rabbits'
         assert not visible(emu,COLORS[3]), 'Fourth rabbit must stay hidden'
-        press(emu,59)
-        press(emu,30)  # Removed 4 must not change the selected three-player mode.
-        press(emu,56)  # PC layout
-        press(emu,57)
+        press(emu, ESCAPE)
+        press(emu, ord("4"))  # Must not change the selected three-player mode.
+        press(emu, TAB)  # PC layout
+        press(emu, ENTER)
         emu.frames(100)
         assert all(visible(emu,c) for c in COLORS[:3]), 'Three-player restart missing rabbits'
         assert not visible(emu,COLORS[3]), 'Removed fourth-player selection must be ignored'
         before = [bounds(emu.frame(),c) for c in COLORS[:3]]
-        for key in (5,7,19):  # Former PC fourth-player F/H/T.
+        for key in b"FHT":  # Former PC fourth player.
             emu.request(47,dict(scancode=key,action=1))
         emu.frames(16)
         assert [bounds(emu.frame(),c) for c in COLORS[:3]] == before, 'Removed fourth-player keys must not control the remaining rabbits'
-        for key in (5,7,19):
+        for key in b"FHT":
             emu.request(47,dict(scancode=key,action=0))
     print('PASS: visible startup menu, player count, layout, start and restart')
 
@@ -133,8 +133,8 @@ UISCOREDONE: HLT
         emu.frames(300)
         frames.append((emu.frame(), (initial_score+1)%100))
         if restart:
-            press(emu,59)  # Actual user restart path, not a direct UI_START call.
-            press(emu,57)
+            press(emu, ESCAPE)  # Actual user restart path, not a direct UI_START call.
+            press(emu, ENTER)
             frames.append((emu.frame(), 0))
     # A compact public image oracle for conventional 5x7 numeral shapes.
     glyphs = {
