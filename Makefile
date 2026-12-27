@@ -28,7 +28,7 @@ build/arena-probe.rom: src/arena-probe.asm $(ASSETS)
 
 check: check-startup check-input check-scene check-motion check-jump check-players check-render-edges check-reference check-interactions check-layouts check-ui check-animation
 
-check-startup: $(ASSETS)
+check-startup:
 	python3 tools/verify.py
 
 check-input: build/input-probe.rom
