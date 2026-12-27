@@ -61,35 +61,31 @@ def silhouette(entries):
     return [[canvas[y][x * 16 // 12] for x in range(12)] for y in range(16)]
 
 
-def game_silhouette(entries, frame=0):
-    """Compact 8x12 visual within the original 16x16 logical collision box.
+# Original Vector artwork, drawn directly on an 8x12 grid for this project.
+# Columns: idle/run entry, dead, remaining run phases, rise, fall.
+# As before, entering a run is visually stationary until the first stride.
+_RABBIT_ROWS = (
+    "..#..#.. ........ ........ ........ ..#..#.. ...#.#.. .#....#.",
+    "..#..#.. ........ #..#.... ........ ..#..#.. ...#.#.. .#....#.",
+    "..#.##.. ........ .#..#... ##..#... ..#.##.. ...###.. ..#..##.",
+    "...####. ........ ..##.#.. ..##.#.. ...####. ...####. ...####.",
+    "...##.#. ........ ...####. ...####. ...##.#. ...##.#. ...##.#.",
+    "..###### ........ ...##.#. ...##.#. ..###### ..###### ..######",
+    "..#####. ........ ..###### ..###### .######. ..#####. ..#####.",
+    ".####... ........ .######. .######. .####... .####... .####..#",
+    "######.. ........ #####... #####... #####... #####.#. #####.#.",
+    "######.. .#....#. #######. #######. ######.. ######.. #####...",
+    ".##.#... ..####.. .##..### .##..#.. ..##.#.. .##..... .##..#..",
+    ".###.##. ######## ##...... ..###.## ..###.## ##...... .##..##.",
+)
+_SILHOUETTES = tuple(zip(*(line.split() for line in _RABBIT_ROWS)))
+RABBIT_POSES = tuple(_SILHOUETTES[i] for i in (0, 1, 0, 2, 3, 4, 5, 6))
 
-    Screen offset (+2,+4) keeps the feet at the original platform height.
-    """
-    gob = entries['rabbit.gob']
-    offset, = struct.unpack_from('<I', gob, 2 + frame * 4)
-    width, height, hx, hy = struct.unpack_from('<HHhh', gob, offset)
-    pixels = gob[offset + 8:offset + 8 + width * height]
-    canvas = [[0] * 16 for _ in range(16)]
-    for y in range(height):
-        for x in range(width):
-            cx, cy = x - hx, y - hy
-            if 0 <= cx < 16 and 0 <= cy < 16:
-                canvas[cy][cx] = int(pixels[y * width + x] != 0)
-    return [[canvas[y * 16 // 12][x * 2] for x in range(8)] for y in range(12)]
 
-
-def animation_silhouette(entries, pose):
-    """Shared 8x12 poses; direction is precomputed, never mirrored by the 8080.
-
-    MAIN.C's player_anim_data uses DOS frames 0..3 for run, 4 for ascent,
-    6 for descent and 8 for death. Keep idle and corpse bit-for-bit intact.
-    """
-    frame = (0, 8, 0, 1, 2, 3, 4, 6)[pose & 7]
-    rows = game_silhouette(entries, frame)
-    if pose & 8 and (pose & 7) != 1:
-        rows = [row[::-1] for row in rows]
-    return rows
+def animation_silhouette(pose):
+    """Precompute facing for the 8080; the flattened pose is symmetric."""
+    rows = RABBIT_POSES[pose & 7]
+    return [[pixel == '#' for pixel in (row[::-1] if pose & 8 else row)] for row in rows]
 
 
 def background(tilemap):
@@ -221,8 +217,9 @@ def main():
     unique_poses = {}
     for pose in range(16):
         block = bytearray()
+        rows = animation_silhouette(pose)
         for shift in range(8):
-            for row in animation_silhouette(entries, pose):
+            for row in rows:
                 value = sum(1 << (15 - shift - x) for x, pixel in enumerate(row) if pixel)
                 block.extend(value.to_bytes(2, 'big'))
         block = bytes(block)

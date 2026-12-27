@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 from emulator import Emulator
 from verify_motion import bounds
-from assets import animation_silhouette, original
+from assets import animation_silhouette
 ROOT = Path(__file__).resolve().parents[1]
 COLORS = [(224,0,0),(224,224,0),(224,0,192)]
 
@@ -74,7 +74,6 @@ def fixture(players, final=None, reveal_background=False, background=None, visua
 
 
 def reference(players, background=None, visual=None, reveal_background=False):
-    resources = original()
     # Renderer oracle: decode its input asset, then independently compose sprites.
     # Artwork conversion itself is covered by source provenance/build reproducibility.
     encoded = (ROOT/'build/level-art.rle').read_bytes()
@@ -95,7 +94,7 @@ def reference(players, background=None, visual=None, reveal_background=False):
     pixels = [color(x,y) for y in range(256) for x in range(256)]
     for index, (x,y,vx,vy,pose) in enumerate([] if reveal_background else players):
         sprite_pose = 1 if pose else (visual[index] if visual is not None else 0)
-        for dy,row in enumerate(animation_silhouette(resources,sprite_pose)):
+        for dy,row in enumerate(animation_silhouette(sprite_pose)):
             for dx,value in enumerate(row):
                 sx,sy=int(x)*256//352+2+dx, int(y)+4+dy
                 if value and 0<=sx<256 and 0<=sy<256:
