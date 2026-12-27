@@ -3,7 +3,7 @@
 
 This is a profiling seam, not a behavioral RAM assertion. The production loop,
 map, input and physics remain unchanged; instrumented calls add overhead.
-Frame rates use machine cycles at stock 3MHz, never host execution wall time.
+Rates use machine cycles at stock 3MHz, never host execution wall time.
 """
 import argparse
 import hashlib
@@ -52,6 +52,42 @@ def snapshot(emu):
                 renders=int.from_bytes(counters[2:],'little'))
 
 
+class RenderSamples:
+    """Track 16-bit pass deltas and gaps between nonempty observations."""
+
+    def __init__(self, counter):
+        self.counter = counter
+        self.total = self.active = self.multiple = 0
+        self.last = self.shortest = self.longest = None
+        self.gap_cycles = 0
+
+    def observe(self, counter, cycles):
+        delta = (counter - self.counter) % 65536
+        if not delta:
+            return
+        self.counter = counter
+        self.total += delta
+        self.active += 1
+        self.multiple += delta > 1
+        if self.last is not None:
+            gap = cycles - self.last
+            self.gap_cycles += gap
+            self.shortest = gap if self.shortest is None else min(self.shortest, gap)
+            self.longest = gap if self.longest is None else max(self.longest, gap)
+        self.last = cycles
+
+    def report(self):
+        gaps = max(0, self.active - 1)
+        return dict(completed_renders=self.total, samples_with_renders=self.active,
+                    samples_with_multiple_renders=self.multiple, sampled_gap_count=gaps,
+                    sampled_gap_ms_min=self.shortest / 3000 if gaps else None,
+                    sampled_gap_ms_max=self.longest / 3000 if gaps else None,
+                    sampled_gap_ms_mean=self.gap_cycles / (3000 * gaps) if gaps else None,
+                    interval_sampling='Gaps between machine-frame samples with RENDER completions '
+                                      '(~19.97 ms resolution), not completion times or visible frames. '
+                                      'Pass totals include no-op calls.')
+
+
 def run(root,output,layout,count,frames,Emulator,mapping):
     rom=fixture(root,output,layout,count)
     blocks=[]
@@ -60,9 +96,9 @@ def run(root,output,layout,count,frames,Emulator,mapping):
         baseline=previous=snapshot(emu)
         cycles=0
         held=set()
-        render_times=[]
+        samples=RenderSamples(baseline['renders'])
         elapsed_cycles=0
-        last_render=baseline['renders']
+        previous_total=0
         max_queue=baseline['queued']
         for phase in range(frames//25):
             direction=(phase//2)%2
@@ -80,19 +116,18 @@ def run(root,output,layout,count,frames,Emulator,mapping):
                 elapsed_cycles+=result['cc']
                 sample=snapshot(emu)
                 max_queue=max(max_queue,sample['queued'])
-                if sample['renders']!=last_render:
-                    render_times.append(elapsed_cycles)
-                    last_render=sample['renders']
+                samples.observe(sample['renders'],elapsed_cycles)
             if (phase+1)%4==0:
-                current=snapshot(emu)
+                current=sample
                 ticks=(current['ticks']-previous['ticks'])%65536
-                renders=(current['renders']-previous['renders'])%65536
+                renders=samples.total-previous_total
+                previous_total=samples.total
                 irqs=(current['irqs']-previous['irqs'])%65536
                 blocks.append(dict(machine_frames=cycles/FRAME_CYCLES,cycles=cycles,
                     irqs=irqs,ticks=ticks,renders=renders,queued=current['queued'],overrun=current['overrun']))
                 previous=current
                 cycles=0
-        final=snapshot(emu)
+        final=sample
         stack = b''.join(memory(emu, address, 16) for address in range(0x7E00,0x7F00,16))
         touched = [0x7E00+i for i,value in enumerate(stack) if value != 165]
         stack_low = min(touched) if touched else 0x7F00
@@ -100,25 +135,22 @@ def run(root,output,layout,count,frames,Emulator,mapping):
     machine_frames=total_cycles/FRAME_CYCLES
     seconds=total_cycles/3000000
     ticks=sum(b['ticks'] for b in blocks)
-    renders=sum(b['renders'] for b in blocks)
     irqs=sum(b['irqs'] for b in blocks)
     windows=[b['renders']/(b['cycles']/3000000) for b in blocks]
-    intervals=[(b-a)/3000 for a,b in zip(render_times,render_times[1:])]
     return dict(layout=layout,players=count,frames_requested=frames,cycles=total_cycles,
         machine_frames=machine_frames,emulated_seconds=seconds,
         serviced_irqs=irqs,estimated_missed_irqs=machine_frames-irqs,
         completed_physics_ticks=ticks,expected_physics_ticks=machine_frames*RATIO,
         physics_rate_hz=ticks/seconds,expected_physics_rate_hz=FRAME_HZ*RATIO,
         physics_rate_fraction=ticks/(machine_frames*RATIO),
-        completed_renders=renders,scheduled_fps=renders/seconds,
-        min_100frame_window_fps=min(windows),max_100frame_window_fps=max(windows),
+        render_passes_per_second=samples.total/seconds,
+        min_100frame_window_passes_per_second=min(windows),
+        max_100frame_window_passes_per_second=max(windows),
         initial_queue=baseline['queued'],final_queue=final['queued'],
         max_observed_queue=max_queue,overrun=final['overrun'],
-        meets_25fps_all_windows=min(windows)>=25,
+        physics_queue_change=final['queued']-baseline['queued'],
         stack_lowest_observed=hex(stack_low),stack_bytes_observed=0x7F00-stack_low,stack_guard_intact=stack[:128]==bytes([165])*128,
-        render_interval_ms_min=min(intervals),render_interval_ms_max=max(intervals),
-        render_interval_ms_mean=sum(intervals)/len(intervals),
-        interval_sampling='completed RENDER counter sampled each machine frame; ~19.97ms resolution, includes no-op render calls',
+        **samples.report(),
         blocks=blocks,rom_sha256=hashlib.sha256(rom.read_bytes()).hexdigest())
 
 
