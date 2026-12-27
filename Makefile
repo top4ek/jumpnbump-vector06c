@@ -3,6 +3,13 @@ SOURCES = src/game.asm src/math.asm src/physics.asm src/keyboard.asm src/keymaps
 
 .PHONY: all check check-startup check-input check-scene check-motion check-jump check-players check-render-edges check-reference check-interactions check-layouts check-ui check-animation profile-cost profile-budget capture run
 all: build/jumpnbump.rom
+	@size=$$(wc -c < "$<") || exit 1; \
+	limit=$$((0x7000 - 0x0100)); \
+	if [ "$$size" -eq 0 ] || [ "$$size" -gt "$$limit" ]; then \
+		echo "$<: $$size bytes; expected 1..$$limit bytes below 7000h" >&2; \
+		exit 1; \
+	fi; \
+	echo "$<: $$size bytes, $$((limit - size)) bytes free below 7000h"
 
 $(ASSETS) &: tools/assets.py tools/color_assets.py vendor/jnb-src.zip
 	python3 tools/assets.py
