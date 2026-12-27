@@ -1,21 +1,28 @@
 # Jump ’n Bump for Vector-06C
 
-## Build and run
+## From issue to main
 
-1. From the repository root, use GNU Make (4.3+ for grouped targets), Python 3, and the system `v6asm` and `v6emul`. Use Python 3 with Pillow and msgpack and a C11 `cc` for the emulator checks and host-side physics reference. For headless Linux hosts, run emulator commands under `xvfb-run -a` if they need an X display.
-2. Prepare `vendor/jnb-src.zip` as described in [README.md](README.md#происхождение) and verify its SHA-256. It is a local input to the asset generator and DOS reference, not a tracked dependency. `vendor/source.txt` records upstream provenance.
-3. Run `make all`. Make generates assets from `tools/assets.py` and `tools/color_assets.py`, then assembles `src/game.asm` for the 8080. The output is `build/jumpnbump.rom` with its listing and debug ELF. Keep generated files under `build/` out of commits.
-4. Run `make run` for a 120-frame headless CPU dump. The ROM origin is `0100h`; pass decimal `-load-addr 256`, not `100`. A bare ROM invocation can print usage and exit successfully without running. Use `make capture` for visible menu and match evidence.
+1. **Scope.** Use [GitHub Issues](https://github.com/top4ek/jumpnbump-vector06c/issues) as the sole queue and evidence log. Read the issue and its blockers. Write new issues in English with one independently verifiable outcome, scope, acceptance scenario, verification method, milestone, area and priority (P0 first, then P1, P2). Milestones group work; they do not impose execution order.
+2. **Discoveries.** Search for duplicates, then file a separate issue immediately for each newly discovered problem outside scope. Link it to the discovery and mark every dependent issue as blocked by it. Resolve prerequisites before resuming dependent work. Do not silently expand the current PR.
+3. **Isolation.** Fetch `origin/main`. Use one branch and worktree from that tip per implementation issue. Run independent tickets in parallel only when code, data ownership and memory budgets do not overlap. Leave the shared checkout on its current branch. For research without file changes, record the evidence and decision in the issue.
+4. **Verification.** Follow the [build instructions](README.md#сборка) and prepare the [local archive](README.md#происхождение) separately in each worktree. Record tool versions, ROM hash, scenario, commands, observed result and unverified paths in the issue. For defects retain before/after evidence. Run affected `make check-*` targets; use `make check` for shared emulator changes. Cover 2 and 3 players on both layouts when input, timing or display is affected. Include frames for visual changes and matched measurements for performance changes.
+5. **Integration.** Commit and push the verified branch. Open one PR to `main` closing only its issue. If the base moves, verify the combined result. Automatically merge when acceptance evidence is complete and all required local and remote checks pass on the current head. Never merge partial or failing work; report the blocker instead.
+6. **Sync.** Confirm the merged PR head matches the task branch. Fetch `origin/main`, fast-forward a clean shared checkout on `main` and verify matching tips. Preserve and report local changes, divergence or a different checkout branch.
+7. **Cleanup.** Before handoff or the next ticket, remove your temporary files and, from outside the worktree, use `git worktree remove` on your clean merged worktree. Retire its merged local and remote branches and verify absence with `git worktree list` and branch listings. Preserve dirty, locked or unrelated worktrees and report any remaining task path and reason.
 
-## Checks and measurements
+## Target and artifacts
 
-- Record `v6asm -v`, `v6emul --version`, the ROM hash, and the commands that ran. Use system tools on `PATH`. Direct launch does not prove IPC compatibility: verify the v2 handshake, keyboard matrix, layouts and frame capture after upgrades.
-- Use the relevant `make check-*` target for the changed behavior; `make check` is the aggregate. Use `make capture` for menu/game frames, `make profile-cost` for cycle costs, and `make profile-budget` for timed gameplay evidence. For changes to input, timing, or rendering, cover 2 and 3 players and both keyboard layouts where affected. Record the test scenario, observed ROM behavior, and unverified paths in the issue.
-- Compare emulated 3 MHz cycles under matched builds and input, not host wall-clock speed. One round-robin `RENDER` pass updates at most one rabbit; report pass rate separately from per-player update intervals and physics cadence.
+- Stock 8080-compatible Vector-06C, 3 MHz, 64 KiB, no peripherals. First release: one arena, 2–3 players, two layouts. Preserve signed 16.16 physics independent of rendering, nonblocking VI53 effects and the 352×256 logical arena unless explicitly revisited in an issue.
+- Prioritize correct mechanics, responsive controls, stable motion, readability, sound, then decoration. Revisit tradeoffs with measurements. No fixed FPS requirement. Emulation cannot establish hardware ghosting, tearing or audio quality.
+- Use system `v6asm` and `v6emul` from `PATH`. Keep `build/`, `vendor/jnb-src.zip`, local captures and private notes out of commits. Keep private paths out of GitHub. Publish a verified root `jumpnbump.rom` only after [redistribution clearance](https://github.com/top4ek/jumpnbump-vector06c/issues/4); thereafter refresh it when game bytes change.
 
-## Port constraints
+## Read before working on
 
-- Target a stock Intel 8080-compatible Vector-06C at 3 MHz with 64 KiB RAM. Keep the ROM at `0100h` below runtime RAM at `7000h`, the stack below `7F00h`, and video RAM at `8000h` and above. Check the listing and ROM size for changes that affect layout or assets.
-- Preserve the 352×256 logical arena, signed 16.16 physics, and 2–3-player/two-layout contract unless the issue explicitly changes them. The 256×256 display uses `B0/B1/B2/S` at `E000h/C000h/A000h/8000h`. Gameplay redraws restore B0/B1 and S while preserving B2. Keep the VI53 effects nonblocking and the physics clock independent of rendering.
-- Emulator evidence does not establish hardware keyboard ghosting, tearing on a real display, or VI53 audio quality. Hardware acceptance is not currently scheduled.
-- Use GitHub Issues for new work. Keep private notes, original DOS archive, generated builds, and local captures out of published changes.
+- [Assembler, listing or ROM startup](docs/agent-skills/vector-toolchain/SKILL.md)
+- [IPC, key injection or frame capture](docs/agent-skills/vector-emulator-debug/SKILL.md)
+- [Gameplay bug, collision or input regression](docs/agent-skills/vector-emulator-repro/SKILL.md)
+- [Instruction selection or hot loop changes](docs/agent-skills/vector-8080-optimization/SKILL.md)
+- [ROM size, stack or RAM layout](docs/agent-skills/vector-memory/SKILL.md)
+- [Cycle budget, latency or visible cadence](docs/agent-skills/vector-performance/SKILL.md)
+- [Bitplanes, sprite overlap, pose or HUD damage](docs/agent-skills/vector-rendering/SKILL.md)
+- [VI53 effect timing or silence](docs/agent-skills/vector-audio/SKILL.md)
