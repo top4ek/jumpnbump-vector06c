@@ -202,7 +202,7 @@ def main():
                 visible = (x + y) % 6 < 3 or y % 16 == 15
             mono[y * 256 + x] = 8 if visible else 0
     (build / "level-mono.rle").write_bytes(rle(planes(mono)))
-    pixels, palette = convert_background(entries["level.pcx"], tilemap)
+    pixels, palette = convert_background(tilemap)
     tiles, tile_index = tile_assets(pixels)
     (build / "level-tiles.lz").write_bytes(tiles)
     (build / "level-tile-index.bin").write_bytes(tile_index)

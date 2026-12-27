@@ -4,11 +4,6 @@ Game tiles are vertical 8x32 strips: 96 bytes B0/B1/B2, top-down rows.
 They match video byte columns and avoid splitting short dirty rectangles
 at 16-row boundaries. The fullcolor probe retains its 16x16, 128-byte tiles.
 """
-import io
-
-from PIL import Image
-
-
 # Pack sky/grass, rocks and soil so entire material strips often have one
 # zero mutable plane. Foreground indices still expose codes 0..3 for B2=0/1.
 # Original sky #006FD7 rounds to stock Vector #0060C0; water stays darker.
@@ -101,21 +96,25 @@ ICE = 3
 WATER = 7
 
 
-def convert_background(pcx, tilemap):
-    """Draw the eight-color arena inside the unchanged collision contours.
-
-    Original material contours and light/shadow survive the reduced palette.
-    Branching trunks and the small foreground tree remain decoration, not
-    collision geometry. Mountains use plain sky; trees share the soil colors.
-    """
-    source = Image.open(io.BytesIO(pcx))
-    original = source.tobytes()
+def convert_background(tilemap):
+    """Paint the collision grid with original procedural textures."""
     pixels = bytearray(256 * 256)
+    # Two decorative firs in the lower cavern. Paint terrain over the trees.
+    for cx, base, height in ((182, 224, 28), (130, 240, 20)):
+        for dy in range(height):
+            y = base - height + dy
+            width = 1 if dy >= height - 5 else dy // 6 + dy % 8 // 2
+            for dx in range(-width, width + 1):
+                if abs(dx) <= 1 and dy >= height // 2:
+                    color = SOIL_LIGHT if dx < 0 else SOIL_DARK
+                else:
+                    color = GRASS if dx <= 0 or dy % 8 < 6 else ROCK_DARK
+                pixels[y * 256 + cx + dx] = color
+
     for y in range(256):
         for x in range(256):
             pos = y * 256 + x
             source_x = x * 352 // 256
-            raw = original[y * source.width + source_x]
             tile = tilemap[y // 16][source_x // 16]
             local_x, local_y = source_x % 16, y % 16
 
@@ -133,29 +132,22 @@ def convert_background(pcx, tilemap):
                 else:
                     color = SKY
             elif tile == 3:
-                # Ice fills its collision cells and carries dark cracks.
-                icy = (144 <= raw < 147 or 32 <= raw <= 38
-                       or 48 <= raw < 96 or 128 <= raw < 147)
-                color = ICE if icy else SKY
-                if color == ICE and (x + y) % 13 == 0 and y % 16 > 2:
-                    color = SKY
-            else:
-                # Keep curved material edges and trees outside collision cells.
-                # Original blue tree shadows are distinct from sky/mountains.
-                if 16 <= raw < 32:
-                    color = ROCK_LIGHT if raw < 25 else ROCK_DARK
-                elif 40 <= raw < 48:
-                    color = SOIL_LIGHT if raw < 43 else SOIL_DARK
-                elif 48 <= raw < 64:
-                    color = GRASS if raw < 60 else SOIL_DARK
-                elif 64 <= raw < 96:
-                    color = SOIL_LIGHT if raw < 74 or 80 <= raw < 90 else SOIL_DARK
-                elif 128 <= raw < 144:
-                    color = SOIL_LIGHT if raw < 136 else ROCK_LIGHT
-                elif 144 <= raw < 147:
-                    color = ICE
+                # Diagonal glints below a continuous skating surface.
+                color = SKY if local_y > 2 and (x + y) % 13 == 0 else ICE
+            elif tile == 1:
+                row = y // 16
+                exposed = not row or tilemap[row - 1][source_x // 16] == 0
+                if exposed and local_y < 5 + (x * 3 % 4):
+                    color = GRASS
+                elif row < 6:
+                    # Faceted stone above the soil line.
+                    ridge = abs((x + y // 4) % 12 - 6)
+                    color = ROCK_LIGHT if ridge + y % 8 < 7 else ROCK_DARK
                 else:
-                    color = SKY
+                    vein = (y + abs(x % 16 - 8) // 3) % 8
+                    color = SOIL_LIGHT if vein < 3 else SOIL_DARK
+            else:
+                continue
             pixels[pos] = color
     return bytes(pixels), GAME_PALETTE
 
