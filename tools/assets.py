@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Convert the original DOS runtime map and rabbit silhouette for a stock Vector ROM."""
+from pathlib import Path
+from zipfile import ZipFile
+import hashlib
+import re
+import struct
+from color_assets import convert_background, tile_assets
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE_SHA256 = "616a4a5a0453ade4ac59acc6da1e0150cf7805dbf4fd885b43ccc8412e0b4101"
+SPAWNS = [(64, 16), (272, 0), (224, 80)]
+
+
+def original():
+    archive = ROOT / "vendor/jnb-src.zip"
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != SOURCE_SHA256:
+        raise ValueError("Original archive SHA256 mismatch")
+    with ZipFile(archive) as z:
+        data = z.read("JUMPBUMP.DAT")
+        source_map = z.read("MAIN.C")
+    entries = {"source/MAIN.C": source_map}
+    count, = struct.unpack_from("<I", data)
+    for index in range(count):
+        name, offset, size = struct.unpack_from("<12sII", data, 4 + index * 20)
+        if offset + size > len(data):
+            raise ValueError("DAT entry outside archive")
+        entries[name.rstrip(b"\0").decode("ascii")] = data[offset:offset + size]
+    return entries
+
+
+def level(entries):
+    cells = [int(chr(c)) for c in entries["levelmap.txt"] if 48 <= c <= 52]
+    if len(cells) != 22 * 16:
+        raise ValueError("Expected 22x16 runtime map")
+    # The shipped DAT has a debug water block where the artwork has ice/land.
+    # Restore only arena rows 9..11 from the source initializer; retain the
+    # bottom spring and floor from the DAT. This is an explicit compatibility map.
+    initializer = re.search(rb'char ban_map\[17\]\[22\] = \{(.*?)\};', entries['source/MAIN.C'], re.S)[1]
+    source_cells = list(map(int, re.findall(rb'\d+', initializer)))
+    if len(source_cells) != 352:
+        raise ValueError('Expected 22x16 source map initializer')
+    cells[9*22:12*22] = source_cells[9*22:12*22]
+    rows = [cells[row * 22:(row + 1) * 22] for row in range(16)]
+    assert [(x,y) for y in range(9,12) for x in range(22) if rows[y][x]==3] == [(12,9),(11,10),(10,11)]
+    assert rows[11][11:19] == [1]*8 and rows[11][2:6] == [1]*4
+    return rows
+
+
+def silhouette(entries):
+    gob = entries["rabbit.gob"]
+    offset, = struct.unpack_from("<I", gob, 2)
+    width, height, hotspot_x, hotspot_y = struct.unpack_from("<HHhh", gob, offset)
+    pixels = gob[offset + 8:offset + 8 + width * height]
+    canvas = [[0] * 16 for _ in range(16)]
+    for y in range(height):
+        for x in range(width):
+            cx, cy = x - hotspot_x, y - hotspot_y
+            if 0 <= cx < 16 and 0 <= cy < 16:
+                canvas[cy][cx] = int(pixels[y * width + x] != 0)
+    return [[canvas[y][x * 16 // 12] for x in range(12)] for y in range(16)]
+
+
+def game_silhouette(entries, frame=0):
+    """Compact 8x12 visual within the original 16x16 logical collision box.
+
+    Screen offset (+2,+4) keeps the feet at the original platform height.
+    """
+    gob = entries['rabbit.gob']
+    offset, = struct.unpack_from('<I', gob, 2 + frame * 4)
+    width, height, hx, hy = struct.unpack_from('<HHhh', gob, offset)
+    pixels = gob[offset + 8:offset + 8 + width * height]
+    canvas = [[0] * 16 for _ in range(16)]
+    for y in range(height):
+        for x in range(width):
+            cx, cy = x - hx, y - hy
+            if 0 <= cx < 16 and 0 <= cy < 16:
+                canvas[cy][cx] = int(pixels[y * width + x] != 0)
+    return [[canvas[y * 16 // 12][x * 2] for x in range(8)] for y in range(12)]
+
+
+def animation_silhouette(entries, pose):
+    """Shared 8x12 poses; direction is precomputed, never mirrored by the 8080.
+
+    MAIN.C's player_anim_data uses DOS frames 0..3 for run, 4 for ascent,
+    6 for descent and 8 for death. Keep idle and corpse bit-for-bit intact.
+    """
+    frame = (0, 8, 0, 1, 2, 3, 4, 6)[pose & 7]
+    rows = game_silhouette(entries, frame)
+    if pose & 8 and (pose & 7) != 1:
+        rows = [row[::-1] for row in rows]
+    return rows
+
+
+def background(tilemap):
+    pixels = bytearray(256 * 256)
+    colors = [0, 8, 10, 11, 12]
+    for y in range(256):
+        for x in range(256):
+            tile = tilemap[y // 16][(x * 352 // 256) // 16]
+            color = colors[tile]
+            if tile == 1 and y % 16 < 2:
+                color = 9
+            pixels[y * 256 + x] = color
+    return pixels
+
+
+def planes(pixels):
+    data = bytearray(32768)
+    for y in range(256):
+        for x in range(256):
+            color = pixels[y * 256 + x]
+            for bit in range(4):
+                if color & (1 << bit):
+                    data[(3 - bit) * 8192 + (x // 8) * 256 + 255 - y] |= 128 >> (x % 8)
+    return bytes(data)
+
+
+def rle(data):
+    output = bytearray()
+    pos = 0
+    while pos < len(data):
+        count = 1
+        while pos + count < len(data) and data[pos + count] == data[pos] and count < 255:
+            count += 1
+        output.extend((count, data[pos]))
+        pos += count
+    return output
+
+
+def ui_fonts():
+    """Keep menu glyphs unchanged; bake the HUD's four even-pixel shifts."""
+    glyphs = {
+        " ": (0,0,0,0,0,0,0,0),
+        "0": (56,68,76,84,100,68,56,0),
+        "1": (16,48,16,16,16,16,56,0),
+        "2": (56,68,4,8,16,32,124,0),
+        "3": (120,4,4,56,4,4,120,0),
+        "4": (8,24,40,72,124,8,8,0),
+        "5": (124,64,64,120,4,4,120,0),
+        "6": (56,64,64,120,68,68,56,0),
+        "7": (124,4,8,16,32,32,32,0),
+        "8": (56,68,68,56,68,68,56,0),
+        "9": (56,68,68,60,4,4,56,0),
+        ":": (0,16,16,0,16,16,0,0),
+        "A": (56,68,68,124,68,68,68,0),
+        "B": (120,68,68,120,68,68,120,0),
+        "C": (56,68,64,64,64,68,56,0),
+        "D": (120,68,68,68,68,68,120,0),
+        "E": (124,64,64,120,64,64,124,0),
+        "F": (124,64,64,120,64,64,64,0),
+        "I": (56,16,16,16,16,16,56,0),
+        "J": (28,8,8,8,8,72,48,0),
+        "L": (64,64,64,64,64,64,124,0),
+        "M": (68,108,84,84,68,68,68,0),
+        "N": (68,100,84,76,68,68,68,0),
+        "O": (56,68,68,68,68,68,56,0),
+        "P": (120,68,68,120,64,64,64,0),
+        "R": (120,68,68,120,80,72,68,0),
+        "S": (60,64,64,56,4,4,120,0),
+        "T": (124,16,16,16,16,16,16,0),
+        "U": (68,68,68,68,68,68,56,0),
+        "V": (68,68,68,68,68,40,16,0),
+        "Y": (68,68,40,16,16,16,16,0),
+        "Z": (124,4,8,16,32,64,124,0),
+    }
+    menu_ids = {char: i for i, char in enumerate(glyphs)}
+    menu_index = bytes(menu_ids.get(chr(code), 0) for code in range(32, 91))
+    menu_font = bytes(value for rows in glyphs.values() for value in rows)
+    hud_chars = " 0123456789DFIJOTYZ"
+    hud_ids = {char: i for i, char in enumerate(hud_chars)}
+    hud_index = bytes(hud_ids.get(chr(code), 0) for code in range(32, 91))
+    hud_font = b"".join(((row << 9) >> shift).to_bytes(2, "little")
+                        for char in hud_chars for shift in (0, 2, 4, 6)
+                        for row in glyphs[char])
+    return menu_font, menu_index, hud_font, hud_index
+
+
+def main():
+    entries = original()
+    tilemap = level(entries)
+    rabbit = silhouette(entries)
+    masks = bytearray()
+    for shift in range(8):
+        for row in rabbit:
+            value = sum((1 << (23 - shift - x)) for x, pixel in enumerate(row) if pixel)
+            masks.extend(value.to_bytes(3, "big"))
+    build = ROOT / "build"
+    build.mkdir(exist_ok=True)
+    font, font_index, hud_font, hud_index = ui_fonts()
+    (build / "ui-font.bin").write_bytes(font)
+    (build / "ui-font-index.bin").write_bytes(font_index)
+    (build / "ui-hud-font.bin").write_bytes(hud_font)
+    (build / "ui-hud-font-index.bin").write_bytes(hud_index)
+    (build / "level.rle").write_bytes(rle(planes(background(tilemap))))
+    mono = bytearray(256 * 256)
+    for y in range(256):
+        for x in range(256):
+            tile = tilemap[y // 16][(x * 352 // 256) // 16]
+            visible = tile == 1
+            if tile == 2:
+                visible = y % 4 == 0
+            elif tile == 3:
+                visible = (x + y) % 4 < 2
+            elif tile == 4:
+                visible = (x + y) % 6 < 3 or y % 16 == 15
+            mono[y * 256 + x] = 8 if visible else 0
+    (build / "level-mono.rle").write_bytes(rle(planes(mono)))
+    pixels, palette = convert_background(entries["level.pcx"], tilemap)
+    tiles, tile_index = tile_assets(pixels)
+    (build / "level-tiles.lz").write_bytes(tiles)
+    (build / "level-tile-index.bin").write_bytes(tile_index)
+    (build / "game-palette.bin").write_bytes(palette)
+    art_planes = planes(pixels)
+    (build / "level-art.rle").write_bytes(rle(art_planes))
+    plane_mask = sum(1 << (3-i) for i in range(4) if any(art_planes[i*8192:(i+1)*8192]))
+    (build / 'graphics-format.inc').write_text(f'; Generated from actual background bytes.\nGAME_BG_PLANE_MASK EQU {plane_mask}\n')
+    (build / "rabbit-mask.bin").write_bytes(masks)
+    small = bytearray()
+    pose_index = bytearray()
+    unique_poses = {}
+    for pose in range(16):
+        block = bytearray()
+        for shift in range(8):
+            for row in animation_silhouette(entries, pose):
+                value = sum(1 << (15 - shift - x) for x, pixel in enumerate(row) if pixel)
+                block.extend(value.to_bytes(2, 'big'))
+        block = bytes(block)
+        if block not in unique_poses:
+            unique_poses[block] = len(small)
+            small.extend(block)
+        pose_index.extend(unique_poses[block].to_bytes(2, 'little'))
+    (build / 'rabbit-game-mask.bin').write_bytes(small)
+    (build / 'rabbit-game-mask-index.bin').write_bytes(pose_index)
+    (build / "level-map.bin").write_bytes(bytes(sum(tilemap, []) + [1] * 22))
+    (build / "level-map-padded.bin").write_bytes(bytes(sum((row + [1] * 10 for row in tilemap), []) + [1] * 32))
+    (build / "x-scale.bin").write_bytes(bytes((x * 256 // 352 + 2) & 255 for x in range(-16,368)))
+    print(f"Converted runtime map, {len(masks)} sprite-mask bytes, "
+          f"{len(tiles)} LZ tile bytes and {len(tile_index)} tile-index bytes")
+
+
+if __name__ == "__main__":
+    main()
