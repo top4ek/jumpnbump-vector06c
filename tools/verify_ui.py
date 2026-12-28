@@ -70,7 +70,8 @@ def main():
 
 
 
-def score_fixture(initial_score=1233, restart=False, winner=0, hud_redraw_x=None):
+def score_fixture(initial_score=1233, restart=False, winner=0, hud_redraw_x=None,
+                  pending_escape=False):
     """A real falling stomp increments a source-width count and updates HUD."""
     import subprocess
     source = (ROOT/'src/game.asm').read_text()
@@ -85,6 +86,22 @@ def score_fixture(initial_score=1233, restart=False, winner=0, hud_redraw_x=None
         CALL RENDER
         CALL UI_HUD
 ''' if hud_redraw_x is not None else ''
+    # Freeze matrix samples across the real score repaint and next dispatch.
+    # Escape is sampled by the glyph painter, Enter by UI_CONTROL.
+    if pending_escape:
+        restart = True
+        redraw = '''        DI
+        MVI A,4
+        STA KEYROWS+1
+        CALL UI_HUD
+        XRA A
+        STA KEYROWS+1
+        MVI A,4
+        STA KEYROWS
+        CALL UI_CONTROL
+''' + redraw
+    else:
+        redraw = '        CALL UI_HUD\n' + redraw
     idle = '''UISCOREDONE: CALL UI_CONTROL
         EI
         HLT
@@ -101,7 +118,6 @@ UISCOREDONE: HLT
         CALL STEP
         CALL STEP
         CALL RENDER
-        CALL UI_HUD
 {redraw}
 {idle}
 ''' + source[end:]
@@ -131,9 +147,13 @@ UISCOREDONE: HLT
     with Emulator(rom) as emu:
         # Include cold startup and the falling stomp, then inspect nonzero HUD.
         emu.frames(300)
-        frames.append((emu.frame(), (initial_score+1)%100))
+        if pending_escape:
+            assert not any(visible(emu,c) for c in COLORS[:2]), 'Enter displaced match Escape'
+        else:
+            frames.append((emu.frame(), (initial_score+1)%100))
         if restart:
-            press(emu, ESCAPE)  # Actual user restart path, not a direct UI_START call.
+            if not pending_escape:
+                press(emu, ESCAPE)
             press(emu, ENTER)
             frames.append((emu.frame(), 0))
     # A compact public image oracle for conventional 5x7 numeral shapes.
@@ -201,6 +221,7 @@ if __name__ == '__main__':
     score_fixture(16777215)
     score_fixture(2147483646)
     score_fixture(65535,restart=True)
+    score_fixture(pending_escape=True)
     score_fixture(65535,winner=2)
     score_fixture(hud_redraw_x=0)
     score_fixture(hud_redraw_x=31)  # Only the right byte of a shifted HUD cell.
