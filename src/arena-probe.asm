@@ -1,4 +1,4 @@
-; Static geometry probe: original runtime map and three scaled silhouettes.
+; Static geometry probe: Vector arena and three scaled silhouettes.
         .org 100h
 START:  DI
         LXI SP,7F00h
