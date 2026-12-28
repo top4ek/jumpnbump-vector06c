@@ -76,6 +76,7 @@ def check_menu(count, layout):
         press(emu, ord(str(count)))
         if layout:
             press(emu, TAB)
+        selected = emu.frame()['pixels']
         press(emu, ENTER)
         emu.frames(100)
         start = emu.frame()
@@ -110,7 +111,7 @@ def check_menu(count, layout):
         assert positions(emu, count) == settled, (count, layout, 'release')
         press(emu, ESCAPE)
         emu.frames(100)
-        assert emu.frame()['pixels'][title_rows] == title, (count, layout, 'Escape')
+        assert emu.frame()['pixels'] == selected, (count, layout, 'Escape must restore the selected menu')
         assert not any(visible(emu, color) for color in COLORS[:2]), (count, layout, 'still playing')
         press(emu, ENTER)
         emu.frames(100)
