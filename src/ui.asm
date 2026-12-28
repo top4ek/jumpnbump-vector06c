@@ -736,45 +736,45 @@ HU_ROW:
         LDA HUPIX
         ORA B
         MOV M,A
-        ; Set id=3 only under the new glyph. Blank cells expose background.
+        ; The arena's bottom eight rows use soil indices 2/6. Restore
+        ; B1:B0=10 inside the cell; B2 already holds the soil texture.
         LHLD HUDST
         MOV A,H
         ADI 40h
         MOV H,A
-        MVI C,2
-HU_CODEPLANE:
-        LDA HUPIX+1
+        LDA HUMASK+1
+        CMA
         ORA M
         MOV M,A
         INR H
-        LDA HUPIX
+        LDA HUMASK
+        CMA
         ORA M
         MOV M,A
         MOV A,H
         ADI 31
         MOV H,A
-        DCR C
-        JNZ HU_CODEPLANE
-        LDA HUCODE
-        CPI 3
-        JZ HU_CODEDONE
-        CPI 1
-        JZ HU_CLEARB1
-        LHLD HUDST
-        MOV A,H
-        ADI 60h
-        MOV H,A
-        LDA HUPIX+1
-        CMA
+        LDA HUMASK+1
         ANA M
         MOV M,A
         INR H
-        LDA HUPIX
-        CMA
+        LDA HUMASK
         ANA M
         MOV M,A
-        JMP HU_CODEDONE
-HU_CLEARB1:
+        LDA HUCODE
+        CPI 2
+        JZ HU_CODEDONE
+        DCR H
+        LDA HUPIX+1
+        ORA M
+        MOV M,A
+        INR H
+        LDA HUPIX
+        ORA M
+        MOV M,A
+        LDA HUCODE
+        CPI 1
+        JNZ HU_CODEDONE
         LHLD HUDST
         MOV A,H
         ADI 40h

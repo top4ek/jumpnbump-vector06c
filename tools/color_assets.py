@@ -149,6 +149,9 @@ def convert_background(tilemap):
             else:
                 continue
             pixels[pos] = color
+    # UI_SMALL restores B1:B0 to 10 and leaves the soil texture in B2.
+    if any(color not in (2, 6) for color in pixels[248 * 256:]):
+        raise ValueError("HUD background requires palette indices 2 and 6")
     return bytes(pixels), GAME_PALETTE
 
 
