@@ -148,6 +148,8 @@ WAITRELEASE:
     if pending_escape:
         restart = True
         redraw = '''        DI
+        LDA PENDING
+        STA CONSUMED
         MVI A,4
         STA KEYROWS+1
         CALL UI_HUD
@@ -159,7 +161,9 @@ WAITRELEASE:
 ''' + redraw
     else:
         redraw = '        CALL UI_HUD\n' + redraw
-    idle = '''UISCOREDONE: CALL UI_CONTROL
+    idle = '''UISCOREDONE: LDA PENDING
+        STA CONSUMED
+        CALL UI_CONTROL
         EI
         HLT
         JMP UISCOREDONE
