@@ -62,14 +62,12 @@ ANIMSNAP1:
 ANIMSNAP2:
         ANIMSNAP(STATES+64,ANIMSTATES+16,ANIMPREVVEL+2)
 ; Match PLAYERPHYS: compile direct-state accesses instead of copying a physics
-; record into WORK on every visual update. ISR owns ACTION, so snapshot it once.
+; record into WORK on every visual update.
 .macro PLAYERANIM(base,slot,previous)
 PX EQU base
 PY EQU base+4
 VY EQU base+12
-ACTION EQU 70BAh
-        LDA base+16
-        STA ACTION
+ACTION EQU base+16
         XRA A
         STA ANIMPAUSE
         LDA base+21
