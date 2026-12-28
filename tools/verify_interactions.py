@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Observe pair fixtures through the ROM's rendered frame, never CPU memory."""
+"""Check visible pair contacts and three-player attribution in fixture ROMs."""
+from struct import unpack_from
 from pathlib import Path
 import subprocess
 from emulator import Emulator
@@ -9,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 COLORS = [(224,0,0),(224,224,0),(224,0,192)]
 
 
-def fixture(ticks, players=None, count=3):
+def fixture(ticks, players=None, count=3, *, snapshot=False):
     source = (ROOT/'src/game.asm').read_text()
     source = source.replace('        CALL UI_INIT', f'        MVI A,{count}\n        STA PLAYERCOUNT\n        MVI A,1\n        STA UIMODE\n        CALL RENDER', 1)
     start = source.index('MAIN:')
@@ -39,6 +40,9 @@ def fixture(ticks, players=None, count=3):
         subprocess.run(['v6asm',str(path),'-c','i8080','-I',str(ROOT/'src'),'-I',str(ROOT),'-o',str(rom)],cwd=ROOT,check=True,capture_output=True)
         with Emulator(rom) as emulator:
             emulator.frames(100)
+            if snapshot:
+                # Stock ROM, unbanked RAM: STATES, SCORES and BUMPED.
+                return bytes(emulator.request(93, {"addr": 0x7100, "len": 0x234})["data"])
             frame = emulator.frame()
             return [visible_pixels(frame,color) for color in COLORS[:count]]
     finally:
@@ -57,6 +61,42 @@ def at_position(observed, player, x, y, poses=None):
         if observed[player] == pixels - occluders:
             return True
     return False
+
+
+def check_three_way():
+    arena = (ROOT/'build/level-map.bin').read_bytes()
+    chain = [(160,16,0,0), (160,26,0,0), (160,36,0,0)]
+    claims = [(152,16,0,0), (160,26,0,0), (168,16,0,0)]
+    # Pairs resolve 01, 02, 12. The middle rabbit can stomp in its
+    # death tick. Both claimants bounce, but only the first scores.
+    for name, players, awards, bouncing in (
+        ('chain', chain, [(0,1), (1,2)], (0,1)),
+        ('reverse chain', chain[::-1], [(1,0), (2,1)], (1,2)),
+        ('claims', claims, [(0,1)], (0,2)),
+        ('reverse claims', claims[::-1], [(0,1)], (0,2)),
+    ):
+        victims = {v for _, v in awards}
+        matrix = tuple(int((w,v) in awards) for w in range(3) for v in range(3))
+        scores = tuple(sum(matrix[i:i+3]) for i in (0,3,6))
+        for tick in (1,6):
+            ram = fixture(tick, players, snapshot=True)
+            assert unpack_from('<3I', ram, 0x200) == scores, (name, tick, 'scores')
+            assert unpack_from('<9I', ram, 0x210) == matrix, (name, tick, 'victim matrix')
+            positions = [unpack_from('<ii', ram, i*32) for i in range(3)]
+            for i, (x,y) in enumerate(positions):
+                assert ram[i*32+21] == int(tick == 1 and i in victims), (name, tick, i, 'death')
+                if tick == 1 and i in bouncing:
+                    assert unpack_from('<i', ram, i*32+12)[0] == -4*65536, (name, i, 'bounce')
+                if tick == 6 and i in victims:
+                    col, dx = divmod(x, 16*65536)
+                    row, dy = divmod(y, 16*65536)
+                    assert not dx and not dy and 0 <= col < 22 and 0 <= row < 16, (name, i, x, y)
+                    tile = row*22 + col
+                    assert arena[tile] == 0 and arena[tile+22] in (1,3), (name, i, col, row)
+                    for j, (px,py) in enumerate(positions):
+                        if i != j:
+                            assert max(abs(col*16 - (px >> 16)), abs(row*16 - (py >> 16))) >= 32, (name, i, j)
+    print('PASS: three-way chains and competing claims in both orders, scores, victims, bounce and respawn')
 
 
 def main():
@@ -80,6 +120,7 @@ def main():
         blocked = fixture(6,[(128,54,0,0),(128,64,0,0)]+others,count=count)
         assert not at_position(blocked,1,128,64,list(range(16))), f'Respawn must finish when old two candidates are occupied: {count}'
     print('PASS: visible stomp bounce, five-tick respawn, side exchange, rising contact, fractional cutoffs')
+    check_three_way()
 
 
 if __name__ == '__main__':
