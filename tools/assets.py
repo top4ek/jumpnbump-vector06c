@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Convert the original DOS runtime map and rabbit silhouette for a stock Vector ROM."""
+"""Build Vector arena and sprite assets, including the standalone DOS probe."""
 from pathlib import Path
 from zipfile import ZipFile
 import hashlib
-import re
 import struct
 from color_assets import convert_background, tile_assets
 
@@ -18,33 +17,44 @@ def original():
         raise ValueError("Original archive SHA256 mismatch")
     with ZipFile(archive) as z:
         data = z.read("JUMPBUMP.DAT")
-        source_map = z.read("MAIN.C")
-    entries = {"source/MAIN.C": source_map}
+    entries = {}
     count, = struct.unpack_from("<I", data)
     for index in range(count):
         name, offset, size = struct.unpack_from("<12sII", data, 4 + index * 20)
         if offset + size > len(data):
             raise ValueError("DAT entry outside archive")
-        entries[name.rstrip(b"\0").decode("ascii")] = data[offset:offset + size]
+        key = name.rstrip(b"\0").decode("ascii")
+        if key in ("rabbit.gob", "level.pcx"):
+            entries[key] = data[offset:offset + size]
     return entries
 
 
-def level(entries):
-    cells = [int(chr(c)) for c in entries["levelmap.txt"] if 48 <= c <= 52]
-    if len(cells) != 22 * 16:
-        raise ValueError("Expected 22x16 runtime map")
-    # The shipped DAT has a debug water block where the artwork has ice/land.
-    # Restore only arena rows 9..11 from the source initializer; retain the
-    # bottom spring and floor from the DAT. This is an explicit compatibility map.
-    initializer = re.search(rb'char ban_map\[17\]\[22\] = \{(.*?)\};', entries['source/MAIN.C'], re.S)[1]
-    source_cells = list(map(int, re.findall(rb'\d+', initializer)))
-    if len(source_cells) != 352:
-        raise ValueError('Expected 22x16 source map initializer')
-    cells[9*22:12*22] = source_cells[9*22:12*22]
-    rows = [cells[row * 22:(row + 1) * 22] for row in range(16)]
-    assert [(x,y) for y in range(9,12) for x in range(22) if rows[y][x]==3] == [(12,9),(11,10),(10,11)]
-    assert rows[11][11:19] == [1]*8 and rows[11][2:6] == [1]*4
-    return rows
+# Original Vector arena. Air, ground, water, ice, spring in physics ID order.
+MATERIALS = ".#~=*"
+ARENA = (
+    "......................",
+    ".................####.",
+    "..#######.............",
+    "......................",
+    "......................",
+    ".........###..........",
+    ".............#####....",
+    "###...................",
+    "......##..............",
+    "...................###",
+    "..........===.........",
+    "...####...............",
+    "......................",
+    "##....................",
+    "##~~~~~#**##....=====#",
+    "######################",
+)
+
+
+def level():
+    if len(ARENA) != 16 or any(len(row) != 22 for row in ARENA):
+        raise ValueError("Expected 22x16 arena")
+    return [[MATERIALS.index(cell) for cell in row] for row in ARENA]
 
 
 def silhouette(entries):
@@ -174,7 +184,7 @@ def ui_fonts():
 
 def main():
     entries = original()
-    tilemap = level(entries)
+    tilemap = level()
     rabbit = silhouette(entries)
     masks = bytearray()
     for shift in range(8):

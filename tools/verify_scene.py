@@ -1,23 +1,19 @@
 #!/usr/bin/env python3
-"""Compare the ROM arena frame to an independent projection of the DOS resources."""
+"""Compare the probe frame to an independent projection of the Vector arena."""
 from pathlib import Path
 from PIL import Image
 from emulator import Emulator
-from assets import original
+from assets import ARENA, original
 import struct
-import re
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
     resources = original()
-    rows = [[int(c) for c in line.strip()] for line in resources["levelmap.txt"].decode().splitlines() if line.strip()]
-    initializer = re.search(rb'char ban_map\[17\]\[22\] = \{(.*?)\};', resources['source/MAIN.C'], re.S)[1]
-    # Parse by digit to accept trailing commas without sharing converter code.
-    digits = list(map(int,re.findall(rb'\d+',initializer)))
-    rows[9:12] = [digits[y*22:(y+1)*22] for y in range(9,12)]
-    assert rows[9][12:14] == [3,1] and rows[10][11:15] == [3,1,1,1]
-    assert rows[11][10:19] == [3]+[1]*8
+    ids = {".": 0, "#": 1, "~": 2, "=": 3, "*": 4}
+    rows = [[ids[cell] for cell in row] for row in ARENA]
+    padded = b"".join(bytes(row) + b"\x01" * 10 for row in rows) + b"\x01" * 32
+    assert (ROOT / "build/level-map-padded.bin").read_bytes() == padded
     reference = []
     colors = [0, 8, 10, 11, 12]
     for y in range(256):
@@ -48,7 +44,7 @@ def main():
             Image.frombytes("RGBA", (512,256), frame["pixels"]).save(ROOT / "build/arena-failed.png")
             raise AssertionError(f"Arena frame mismatch: {bad} channels; {result}")
         Image.frombytes("RGBA", (512,256), frame["pixels"]).save(ROOT / "build/arena.png")
-    print("PASS: original runtime arena and three rabbits, every displayed pixel")
+    print("PASS: Vector collision map and arena probe with three rabbits, every displayed pixel")
 
 
 if __name__ == "__main__":

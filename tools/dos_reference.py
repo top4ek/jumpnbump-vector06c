@@ -17,6 +17,8 @@ import re
 import subprocess
 import sys
 
+from assets import level
+
 SOURCE_SHA256 = '616a4a5a0453ade4ac59acc6da1e0150cf7805dbf4fd885b43ccc8412e0b4101'
 FIELDS = ('x', 'y', 'vx', 'vy', 'ready', 'abort', 'water', 'direction')
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,20 +32,7 @@ def build(archive, output):
     with ZipFile(archive) as z:
         main = z.read('MAIN.C').decode('cp437').replace('\r\n', '\n')
         globals_h = z.read('GLOBALS.H').decode('cp437').replace('\r\n', '\n')
-        dat = z.read('JUMPBUMP.DAT')
-    import struct
-    entries = {}
-    for index in range(struct.unpack_from('<I', dat)[0]):
-        name, offset, size = struct.unpack_from('<12sII', dat, 4 + 20 * index)
-        entries[name.rstrip(b'\0').decode('ascii')] = dat[offset:offset + size]
-    cells = [int(chr(c)) for c in entries['levelmap.txt'] if 48 <= c <= 52]
-    if len(cells) != 22 * 16:
-        raise ValueError('Expected original 22x16 runtime map')
-    # Explicit compatibility map: artwork/source ice/land in arena rows 9..11.
-    initializer = re.search(r'char ban_map\[17\]\[22\] = \{(.*?)\};', main, re.S)[1]
-    source_cells = list(map(int, re.findall(r'\d+', initializer)))
-    assert len(source_cells) == 352
-    cells[9*22:12*22] = source_cells[9*22:12*22]
+    cells = [cell for row in level() for cell in row]
     cells += [1] * 22
     definitions = globals_h.split('// main.c')[0]
     definitions = re.sub(r'^#include[^\n]*\n', '', definitions, flags=re.M)
