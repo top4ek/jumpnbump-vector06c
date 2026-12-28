@@ -135,9 +135,11 @@ def rle(data):
 
 
 def ui_fonts():
-    """Keep menu glyphs unchanged; bake the HUD's four even-pixel shifts."""
+    """Menu and results glyphs; bake the HUD's four even-pixel shifts."""
     glyphs = {
         " ": (0,0,0,0,0,0,0,0),
+        "-": (0,0,0,124,0,0,0,0),
+        "W": (68,68,68,84,84,108,68,0),
         "0": (56,68,76,84,100,68,56,0),
         "1": (16,48,16,16,16,16,56,0),
         "2": (56,68,4,8,16,32,124,0),

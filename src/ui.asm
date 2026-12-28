@@ -3,7 +3,7 @@
 ; Poll between restored columns/glyphs: latest count/mode and Tab parity survive
 ; redraws without repeating held keys. No full-screen restore on menu/restart.
 PLAYERCOUNT EQU 7280h
-UIMODE EQU 7281h ; 0 menu, 1 match
+UIMODE EQU 7281h ; 0 menu, 1 match, 2 frozen results
 UIPREV EQU 7282h
 UICMD EQU 7283h ; 0 none, 1 Enter/start (menu only), 2 Escape/menu
 UITEMP EQU 7284h
@@ -42,6 +42,8 @@ UI_CONTROL:
         LDA UIMODE
         ORA A
         JZ UIMENUKEY
+        CPI 2
+        JZ RESULT_CONTROL
         LDA UICMD
         CPI 2
         RNZ
@@ -50,15 +52,16 @@ UI_CONTROL:
         LDA PENDING
         CMP B
         RNZ
-        XRA A
-        STA UIMODE
         DI
+        MVI A,2
+        STA UIMODE
+        XRA A
         STA UICMD
         CALL SOUND_SILENCE
         EI
         CALL UI_RESTOREPLAYERS
         CALL UI_RESTOREHUD
-        JMP UI_MENU
+        JMP RESULTS
 UIMENUKEY:
         LDA PENDING
         STA CONSUMED
@@ -355,7 +358,7 @@ UIRESTCOLUMN:
 ; Exact byte-cell spans written by UI_MENU, including padded labels.
 UIRESTROWS:
         .db 9,40,11,6,72,16,6,88,17
-        .db 6,120,11,6,136,12,6,152,9,255
+        .db 6,120,11,6,136,12,6,152,12,255
 ; Zero-terminated ASCII, B=byte column, C=top scanline.
 UI_STRING:
         MOV A,M
@@ -810,7 +813,7 @@ UIPC: .db 80,67,32,32,32,32,0
 UIVECTOR: .db 86,69,67,84,79,82,0
 UIHELP1: .db 84,65,66,58,32,76,65,89,79,85,84,0
 UIHELP2: .db 69,78,84,69,82,58,32,83,84,65,82,84,0
-UIHELP3: .db 69,83,67,58,32,77,69,78,85,0
+UIHELP3: .db 69,83,67,58,32,82,69,83,85,76,84,83,0
 UIFONTINDEX:
         .incbin "build/ui-font-index.bin"
 UIFONT:
@@ -819,4 +822,5 @@ UIHUDFONTINDEX:
         .incbin "build/ui-hud-font-index.bin"
 UIHUDFONT:
         .incbin "build/ui-hud-font.bin"
+        .include "results.asm"
 

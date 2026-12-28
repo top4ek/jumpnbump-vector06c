@@ -129,7 +129,7 @@ def check_round_end():
             for queued in (0,1):
                 ram = fixture(queued, chain, count, snapshot=True, finish_layout=layout)
                 case = count, layout, queued
-                assert ram[0x181] == 0, (case, 'missed Escape')
+                assert ram[0x181] == 2, (case, 'missed results')
                 first = 65535 + queued
                 second = queued if count == 3 else 0
                 assert unpack_from('<3I', ram, 0x200) == (first,second,0), case

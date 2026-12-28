@@ -1,5 +1,5 @@
 ASSETS = build/graphics-format.inc build/level-tiles.lz build/level-tile-index.bin build/game-palette.bin build/level-art.rle build/level.rle build/level-mono.rle build/rabbit-mask.bin build/rabbit-game-mask.bin build/rabbit-game-mask-index.bin build/level-map.bin build/level-map-padded.bin build/x-scale.bin build/ui-font.bin build/ui-font-index.bin build/ui-hud-font.bin build/ui-hud-font-index.bin
-SOURCES = src/game.asm src/math.asm src/physics.asm src/keyboard.asm src/keymaps.asm src/interactions.asm src/ui.asm src/sound.asm src/composite.asm src/background.asm src/animation.asm
+SOURCES = src/game.asm src/math.asm src/physics.asm src/keyboard.asm src/keymaps.asm src/interactions.asm src/ui.asm src/results.asm src/sound.asm src/composite.asm src/background.asm src/animation.asm
 
 .PHONY: all check check-startup check-input check-scene check-motion check-jump check-players check-render-edges check-reference check-interactions check-layouts check-ui check-animation profile-cost profile-budget capture run
 all: build/jumpnbump.rom
@@ -64,6 +64,7 @@ check-render-edges: build/jumpnbump.rom
 
 check-ui: build/jumpnbump.rom
 	python3 tools/verify_ui.py
+	python3 tools/verify_results.py
 
 check-animation: build/jumpnbump.rom
 	python3 tools/verify_animation.py
