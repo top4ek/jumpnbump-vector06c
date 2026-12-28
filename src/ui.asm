@@ -5,7 +5,7 @@
 PLAYERCOUNT EQU 7280h
 UIMODE EQU 7281h ; 0 menu, 1 match
 UIPREV EQU 7282h
-UICMD EQU 7283h ; 0 none, 1 Enter/start, 2 Escape/menu; newest edge wins
+UICMD EQU 7283h ; 0 none, 1 Enter/start (menu only), 2 Escape/menu
 UITEMP EQU 7284h
 UIPLAYER EQU 7285h
 UISEL EQU 7286h ; newest queued player-count selection, or zero
@@ -143,6 +143,10 @@ UICAPSNAPSHOT:
         MOV A,C
         ANI 16
         JZ UICAPESC
+        ; Track held Enter in UIPREV, but never displace a match Escape.
+        LDA UIMODE
+        ORA A
+        JNZ UICAPESC
         MVI A,1
         STA UICMD
 UICAPESC:
