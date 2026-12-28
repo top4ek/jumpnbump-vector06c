@@ -79,7 +79,11 @@ CLV:    MVI M,0
         SHLD FRACTION
         SHLD FRACTION+2
         EI
-MAIN:   CALL UI_CONTROL
+; Arm sleep before checking for work. The ISR cancels this one HLT if
+; a retrace arrives before we execute it. Keep IRQs enabled throughout.
+MAIN:   MVI A,76h           ; HLT
+        STA WAIT
+        CALL UI_CONTROL
         LDA UIMODE
         ORA A
         JZ WAIT
@@ -121,9 +125,6 @@ DRAWDEADLINE:
         CALL RENDER
         CALL UI_HUD
         JMP MAIN
-WAIT:   EI
-        HLT
-        JMP MAIN
 ; Exact source-derived DOS/Vector rate ratio = 4418232 / 4107875.
 ; Simulation ticks accumulate independently from drawing in a bounded queue.
 ; OVERRUN latches any queue overflow; profiling checks that no ticks are dropped.
@@ -160,12 +161,16 @@ IRQ1:   CMP32(FRACTION,4107875)
         JMP IRQ1
 IRQOVER:MVI A,1
         STA OVERRUN
-IRQEND: POP H
+IRQEND: XRA A               ; NOP: recheck work instead of sleeping
+        STA WAIT
+        POP H
         POP D
         POP B
         POP PSW
         EI
         RET
+WAIT:   HLT
+        JMP MAIN
 COPY:   LDAX D
         MOV M,A
         INX D
