@@ -85,8 +85,8 @@ MAIN:   MVI A,76h           ; HLT
         STA WAIT
         CALL UI_CONTROL
         LDA UIMODE
-        ORA A
-        JZ WAIT
+        CPI 1
+        JNZ WAIT
         LDA CONSUMED
         MOV B,A
         LDA PENDING
@@ -155,6 +155,8 @@ IRQ:    PUSH PSW
         ; Freeze publication at the first Escape edge, even during a long
         ; draw. MAIN can still finish every snapshot preceding this scan.
         LDA UIMODE
+        CPI 2
+        JZ IRQEND
         ORA A
         JZ IRQCLOCK
         LDA KEYROWS+1

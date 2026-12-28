@@ -46,13 +46,19 @@ def main():
         assert after[0] > before[0], (before,after,'native layout movement')
         emu.request(47,{'scancode':ord("W"),'action':0})
         press(emu, ESCAPE)
-        assert not any(visible(emu,c) for c in (COLORS[0],COLORS[1],COLORS[3])), 'Escape must return to menu'
+        emu.frames(60)
+        assert not any(visible(emu,c) for c in (COLORS[0],COLORS[1],COLORS[3])), 'Results must hide rabbits'
+        press(emu, ESCAPE)
+        emu.frames(100)
         press(emu, ord("3"))
         press(emu, ENTER)
         emu.frames(100)
         assert all(visible(emu,c) for c in COLORS[:3]), 'Three-player start missing rabbits'
         assert not visible(emu,COLORS[3]), 'Fourth rabbit must stay hidden'
         press(emu, ESCAPE)
+        emu.frames(60)
+        press(emu, ESCAPE)
+        emu.frames(100)
         press(emu, ord("4"))  # Must not change the selected three-player mode.
         press(emu, TAB)  # PC layout
         press(emu, ENTER)
@@ -231,6 +237,9 @@ UISCOREDONE: HLT
         if restart:
             if not pending_escape:
                 press(emu, ESCAPE)
+                emu.frames(60)
+            press(emu, ESCAPE)
+            emu.frames(100)
             press(emu, ENTER)
             frames.append((emu.frame(), 0))
     # A compact public image oracle for conventional 5x7 numeral shapes.
