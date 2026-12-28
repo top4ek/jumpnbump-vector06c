@@ -352,10 +352,10 @@ UIRESTCOLUMN:
         STA UIRESTLEFT
         JNZ UIRESTCOLUMN
         RET
-; Exact byte-cell spans written by UI_MENU, including padded layout labels.
+; Exact byte-cell spans written by UI_MENU, including padded labels.
 UIRESTROWS:
-        .db 9,40,11,6,72,14,21,72,1,6,88,7
-        .db 17,88,6,6,120,11,6,136,12,6,152,9,255
+        .db 9,40,11,6,72,16,6,88,17
+        .db 6,120,11,6,136,12,6,152,9,255
 ; Zero-terminated ASCII, B=byte column, C=top scanline.
 UI_STRING:
         MOV A,M
@@ -384,7 +384,7 @@ UI_FONTADDR:
         LXI D,UIFONT
         DAD D
         RET
-; A=ASCII 32..90. Pink glyphs use S=1 and id=3; B2 is untouched.
+; A=ASCII 32..90. S=1 throughout: pink ink on black, B2 remains arena data.
 UI_CHAR:
         CALL UI_FONTADDR
         XCHG
@@ -398,20 +398,16 @@ UI_CHAR:
 UICHROW:
         LDAX D
         MOV B,A
-        MOV M,A
+        MVI M,255
         PUSH H
         MOV A,H
         ADI 40h
         MOV H,A
-        MOV A,B
-        ORA M
-        MOV M,A
+        MOV M,B
         MOV A,H
         ADI 20h
         MOV H,A
-        MOV A,B
-        ORA M
-        MOV M,A
+        MOV M,B
         POP H
         INX D
         DCR L
@@ -808,8 +804,8 @@ UIDOTT: .db 68,79,84,84,0
 UIJIFFY: .db 74,73,70,70,89,0
 UIFIZZ: .db 70,73,90,90,0
 UITITLE: .db 74,85,77,80,32,78,32,66,85,77,80,0
-UIPLAYERS: .db 80,76,65,89,69,82,83,32,50,32,51,58,0
-UILAYOUT: .db 76,65,89,79,85,84,58,0
+UIPLAYERS: .db 80,76,65,89,69,82,83,32,50,32,51,58,32,32,32,0
+UILAYOUT: .db 76,65,89,79,85,84,58,32,32,32,32,0
 UIPC: .db 80,67,32,32,32,32,0
 UIVECTOR: .db 86,69,67,84,79,82,0
 UIHELP1: .db 84,65,66,58,32,76,65,89,79,85,84,0
