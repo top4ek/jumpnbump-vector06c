@@ -217,10 +217,12 @@ UICACHEINIT:
         CALL UI_HUD
         LDA FRAMES
         STA LASTDRAW
+        DI ; discard menu ticks and enable input publication atomically
         LDA PENDING
         STA CONSUMED
         MVI A,1
         STA UIMODE
+        EI
         RET
 UI_MENU:
         LXI H,UITITLE

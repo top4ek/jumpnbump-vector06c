@@ -2,7 +2,7 @@
 """Keyboard -> running ROM -> visible rabbits, for both predefined layouts.
 
 The shipping ROM exercises menu selection and restart on the real arena.
-Flat-floor fixtures isolate both directions and conflicting keys. No RAM access.
+Flat-floor fixtures isolate direction conflicts and interrupted catch-up ticks.
 """
 from pathlib import Path
 import subprocess
@@ -19,7 +19,7 @@ LAYOUTS = (
 )
 
 
-def fixture(layout, count=3):
+def fixture(layout, count=3, interrupted=False):
     source = (ROOT / 'src/game.asm').read_text()
     source = source.replace('        CALL UI_INIT', f'        MVI A,{count}\n        STA PLAYERCOUNT\n        MVI A,1\n        STA UIMODE\n        CALL RENDER', 1)
     # Isolate input from original-map walls/ledges and player overlaps.
@@ -40,6 +40,12 @@ def fixture(layout, count=3):
     floor[14*32:] = bytes([1]) * (3*32)
     (ROOT/'build/input-floor.bin').write_bytes(floor)
     source = source.replace('build/level-map-padded.bin', 'build/input-floor.bin')
+    if interrupted:
+        # Force a real keyboard IRQ between steering and jump for each player.
+        physics = (ROOT / 'src/physics.asm').read_text()
+        source = source.replace('        .include "physics.asm"',
+                                physics.replace('JUMPINPUT:', 'JUMPINPUT: HLT'))
+        source = source.replace('        CALL STEP\n', '        CALL STEP\n        HLT\n')
     path = ROOT / f'build/layout-{layout}-fixture.asm'
     path.write_text(source)
     rom = path.with_suffix('.rom')
@@ -112,6 +118,42 @@ def check_menu(count, layout):
     print(f'PASS: shipping ROM, {count} players, layout {layout}, right+jump, release, Escape, restart')
 
 
+def check_catchup(count, layout):
+    mapping = LAYOUTS[layout][:count]
+    right = [r for _,r,_ in mapping]
+    reverse = [key for left,_,jump in mapping for key in (left,jump)]
+    with Emulator(fixture(layout, count, interrupted=True)) as emu:
+        def memory(addr, size):
+            return bytes(emu.request(93, {'addr':addr, 'len':size})['data'])
+
+        def wait_tick(tick):
+            for _ in range(120):
+                emu.frames(1)
+                if memory(0x7061, 1)[0] == tick:
+                    return
+            raise AssertionError(('tick timeout', count, layout, tick))
+
+        keys(emu, right, True)
+        wait_tick(1)
+        keys(emu, right, False)
+        keys(emu, reverse, True)
+        emu.frames(1)
+        keys(emu, reverse, False)
+        keys(emu, right, True)
+        for tick in (1, 2, 3):
+            if tick > 1:
+                wait_tick(tick)
+            emu.frames(count - (tick == 1))
+            for player in range(count):
+                state = memory(0x7100 + player*32, 19)
+                vx = int.from_bytes(state[8:12], 'little', signed=True)
+                vy = int.from_bytes(state[12:16], 'little', signed=True)
+                assert (state[17], vx < 0, vy < 0) == (tick == 2, tick == 2, tick >= 2), (
+                    count, layout, tick, player, state[17], vx, vy)
+        keys(emu, right, False)
+    print(f'PASS: {count} players, layout {layout}, interrupted reversal+jump and release')
+
+
 def check_count(count):
     for layout, full_mapping in enumerate(LAYOUTS):
         mapping = full_mapping[:count]
@@ -175,6 +217,8 @@ def check_count(count):
 
 if __name__ == '__main__':
     for count in (2,3):
+        for layout in (0, 1):
+            check_catchup(count, layout)
         for layout in range(len(LAYOUTS)):
             check_menu(count, layout)
         check_count(count)

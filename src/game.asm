@@ -24,7 +24,7 @@ FRAMES  EQU 7068h
 LASTDRAW EQU 706Ah
 SPTR    EQU 706Bh
 PNUM    EQU 706Dh
-TEMPINPUT EQU 706Eh
+INPUTQUEUE EQU 6D00h ; one page per player, indexed by wrapping tick counters
 KEYLAYOUT EQU 706Fh
 SAMPLEY EQU 7070h
 TILECOL EQU 7072h
@@ -92,6 +92,21 @@ MAIN:   MVI A,76h           ; HLT
         LDA PENDING
         CMP B
         JZ WAIT
+        ; Copy the whole roster before releasing the slot to the ISR.
+        MOV L,B
+        MVI H,INPUTQUEUE/256
+        MOV A,M
+        STA STATES+16
+        INR H
+        MOV A,M
+        STA STATES+48
+        LDA PLAYERCOUNT
+        CPI 3
+        JNZ INPUTREADY
+        INR H
+        MOV A,M
+        STA STATES+80
+INPUTREADY:
         MOV A,B
         INR A
         STA CONSUMED
@@ -134,15 +149,6 @@ IRQ:    PUSH PSW
         PUSH H
         CALL SOUND_TICK
         CALL SCANKEYS
-        LDA UIMODE
-        ORA A
-        JZ UIIRQSKIP
-        LHLD SPTR
-        PUSH H
-        CALL INPUTS
-        POP H
-        SHLD SPTR
-UIIRQSKIP:
         LHLD FRAMES
         INX H
         SHLD FRAMES
@@ -156,6 +162,13 @@ IRQ1:   CMP32(FRACTION,4107875)
         LDA CONSUMED
         CMP B
         JZ IRQOVER
+        LDA UIMODE
+        ORA A
+        JZ IRQPUBLISH
+        PUSH B
+        CALL INPUTS
+        POP B
+IRQPUBLISH:
         MOV A,B
         STA PENDING
         JMP IRQ1
@@ -182,7 +195,7 @@ LOADW:  LHLD SPTR
         XCHG
         LXI H,WORK
         JMP COPY22
-; ACTION is written only by the ISR. Do not overwrite a newer input snapshot.
+; Only the tick dispatcher writes ACTION.
 SAVEW:  LHLD SPTR
         LXI D,WORK
         CALL COPY16
@@ -408,12 +421,9 @@ STEPNEXT:
         JNZ STEP1
         CALL INTERACTIONS
         JMP ANIMUPDATE
-; Keyboard actions are read as a single snapshot. Both directions retain facing.
-INPUTS: LXI H,STATES
-        SHLD SPTR
-        CALL SELECTKEYMAP
-        LDA PLAYERCOUNT
-        MOV C,A
+; Decode the same scanned rows for each tick due on this retrace.
+INPUTS: CALL SELECTKEYMAP
+        MVI C,0
 INPUT1: MVI B,0
         CALL KEYTEST
         JZ INPUT2
@@ -428,19 +438,16 @@ INPUT3: CALL KEYTEST
         MOV A,B
         ORI 4
         MOV B,A
-INPUT4: MOV A,B
-        STA TEMPINPUT
-        PUSH H
-        LHLD SPTR
-        LXI D,16
-        DAD D
-        LDA TEMPINPUT
-        MOV M,A
-        LXI D,16
-        DAD D
-        SHLD SPTR
-        POP H
-        DCR C
+INPUT4: LDA PENDING
+        MOV E,A
+        MVI A,INPUTQUEUE/256
+        ADD C
+        MOV D,A
+        MOV A,B
+        STAX D
+        INR C
+        LDA PLAYERCOUNT
+        CMP C
         JNZ INPUT1
         RET
 KEYTEST:MOV E,M
@@ -707,6 +714,6 @@ LEVELMAP: .incbin "build/level-map-padded.bin"
 XSCALE: .incbin "build/x-scale.bin"
 MASKINDEX: .incbin "build/rabbit-game-mask-index.bin"
 END:
-.if END > 7000h
+.if END > INPUTQUEUE
         .error "ROM overlaps runtime data"
 .endif
