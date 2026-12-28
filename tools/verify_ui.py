@@ -29,6 +29,7 @@ def main():
         emu.frames(120)
         assert not any(visible(emu,c) for c in (COLORS[0],COLORS[1],COLORS[3])), 'Startup must show menu, not active rabbits'
         menu = emu.frame()['pixels']
+        clean_hud = menu[248*512*4:]
         press(emu, ord("2"))
         press(emu, TAB)  # Native layout
         selected = emu.frame()['pixels']
@@ -66,6 +67,7 @@ def main():
         for key in b"FHT":
             emu.request(47,dict(scancode=key,action=0))
     print('PASS: visible startup menu, player count, layout, start and restart')
+    return clean_hud
 
 
 def check_hud_damage(emu, logical_x):
@@ -98,7 +100,7 @@ def check_hud_damage(emu, logical_x):
 
 
 def score_fixture(initial_score=1233, restart=False, winner=0, hud_redraw_x=None,
-                  pending_escape=False):
+                  pending_escape=False, clean_hud=None):
     """A real falling stomp increments a source-width count and updates HUD."""
     import subprocess
     source = (ROOT/'src/game.asm').read_text()
@@ -124,7 +126,16 @@ ROTATEPLAYERS:
         CALL RENDER
         CALL RENDER
         JMP RENDER
-WAITPRESS:
+''' if hud_redraw_x is not None else ''
+    if clean_hud is not None:
+        redraw = f'''        CALL WAITPRESS
+        MVI A,2
+        STA SCORES+{winner*4}
+        CALL UI_HUD
+        JMP UISCOREDONE
+'''
+    if redraw:
+        redraw += '''WAITPRESS:
         EI
         HLT
         DI
@@ -142,7 +153,7 @@ WAITRELEASE:
         ANI 4
         JNZ WAITRELEASE
         RET
-''' if hud_redraw_x is not None else ''
+'''
     # Freeze matrix samples across the real score repaint and next dispatch.
     # Escape is sampled by the glyph painter, Enter by UI_CONTROL.
     if pending_escape:
@@ -214,6 +225,9 @@ UISCOREDONE: HLT
             frames.append((check_hud_damage(emu, hud_redraw_x), (initial_score+1)%100))
         else:
             frames.append((emu.frame(), (initial_score+1)%100))
+            if clean_hud is not None:
+                press(emu, ENTER)
+                frames.append((emu.frame(), 2))
         if restart:
             if not pending_escape:
                 press(emu, ESCAPE)
@@ -251,6 +265,10 @@ UISCOREDONE: HLT
                 offset = (y*512+x*2)*4
                 if tuple(frame['pixels'][offset:offset+3]) in player_colors:
                     columns.setdefault(x,set()).add((x,y-248))
+                elif clean_hud is not None:
+                    pos = offset - 248*512*4
+                    assert frame['pixels'][offset:offset+8] == clean_hud[pos:pos+8], (
+                        winner, score, x, y, 'HUD background differs from clean arena')
         text = ''
         previous = -1
         points = set()
@@ -278,7 +296,9 @@ UISCOREDONE: HLT
 
 
 if __name__ == '__main__':
-    main()
+    clean_hud = main()
+    for winner in range(3):
+        score_fixture(0, winner=winner, clean_hud=clean_hud)
     score_fixture()
     score_fixture(65535)
     score_fixture(16777215)
