@@ -10,12 +10,34 @@ ROOT = Path(__file__).resolve().parents[1]
 COLORS = [(224,0,0),(224,224,0),(224,0,192)]
 
 
-def fixture(ticks, players=None, count=3, *, snapshot=False):
+def fixture(ticks, players=None, count=3, *, snapshot=False, finish_layout=None):
     source = (ROOT/'src/game.asm').read_text()
     source = source.replace('        CALL UI_INIT', f'        MVI A,{count}\n        STA PLAYERCOUNT\n        MVI A,1\n        STA UIMODE\n        CALL RENDER', 1)
     start = source.index('MAIN:')
     end = source.index('IRQ:',start)
-    source = source[:start] + 'MAIN:\n' + '        CALL STEP\n'*ticks + '        CALL RENDER\n'*count + '        DI\nFIXSTOP: HLT\n        JMP FIXSTOP\n' + source[end:]
+    if finish_layout is None:
+        source = source[:start] + 'MAIN:\n' + '        CALL STEP\n'*ticks + '        CALL RENDER\n'*count + '        DI\nFIXSTOP: HLT\n        JMP FIXSTOP\n' + source[end:]
+    else:
+        # A short Escape followed by release before MAIN runs must neither
+        # erase a queued stomp nor admit another tick. Exercise counter wrap.
+        source = source[:start] + f'''        DI
+        MVI A,{finish_layout}
+        STA KEYLAYOUT
+        MVI A,255
+        STA PENDING
+        STA CONSUMED
+        SET32(SCORES,65535)
+        SET32(BUMPED+4,65535)
+{'        CALL IRQ' * ticks}
+        MVI A,4
+        STA KEYROWS+1
+        CALL IRQ
+        XRA A
+        STA KEYROWS+1
+        CALL IRQ
+''' + source[start:]
+        source = source.replace('        CALL SCANKEYS', '', 1)
+        source = source.replace('        EI\n        RET\nWAIT:', '        RET\nWAIT:', 1)
     initial = source.index('INITIAL:\n')
     final = source.index('MASKS:',initial)
     rows = []
@@ -30,9 +52,10 @@ def fixture(ticks, players=None, count=3, *, snapshot=False):
         state[18]=1
         rows.append('        .db '+','.join(map(str,state)))
     source = source[:initial]+'INITIAL:\n'+'\n'.join(rows)+'\n'+source[final:]
-    irq = source.index('IRQ:')
-    irq_end = source.index('COPY:', irq)
-    source = source[:irq] + 'IRQ: EI\n        RET\n' + source[irq_end:]
+    if finish_layout is None:
+        irq = source.index('IRQ:')
+        irq_end = source.index('COPY:', irq)
+        source = source[:irq] + 'IRQ: EI\n        RET\n' + source[irq_end:]
     path = ROOT/'build/interaction-fixture.asm'
     rom = ROOT/'build/interaction-fixture.rom'
     try:
@@ -99,6 +122,22 @@ def check_three_way():
     print('PASS: three-way chains and competing claims in both orders, scores, victims, bounce and respawn')
 
 
+def check_round_end():
+    chain = [(160,16,0,0), (160,26,0,0), (160,36,0,0)]
+    for count in (2,3):
+        for layout in (0,1):
+            for queued in (0,1):
+                ram = fixture(queued, chain, count, snapshot=True, finish_layout=layout)
+                case = count, layout, queued
+                assert ram[0x181] == 0, (case, 'missed Escape')
+                first = 65535 + queued
+                second = queued if count == 3 else 0
+                assert unpack_from('<3I', ram, 0x200) == (first,second,0), case
+                assert unpack_from('<9I', ram, 0x210) == (0,first,0,0,0,second,0,0,0), case
+                assert unpack_from('<i', ram, 12)[0] == -4*65536*queued, (case, 'extra tick')
+    print('PASS: Escape before/after queued contacts, full totals and matrix, both rosters/layouts')
+
+
 def main():
     two = fixture(2)
     assert at_position(two,0,160,12), 'Upper rabbit bounces after falling stomp'
@@ -121,6 +160,7 @@ def main():
         assert not at_position(blocked,1,128,64,list(range(16))), f'Respawn must finish when old two candidates are occupied: {count}'
     print('PASS: visible stomp bounce, five-tick respawn, side exchange, rising contact, fractional cutoffs')
     check_three_way()
+    check_round_end()
 
 
 if __name__ == '__main__':

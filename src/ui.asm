@@ -13,6 +13,7 @@ UITOGGLE EQU 7287h ; parity of queued Tab edges
 UIRESTLEFT EQU 7288h
 UIHUDDIRTY EQU 7289h
 UICAPFRAME EQU 728Ah
+ESCHELD EQU 728Bh ; previous match IRQ sample, bit 2 of row 1
 UICACHE EQU 7350h ; twelve cached score bytes
 UIHUDCOLS EQU 7D00h ; one damage flag per eight-pixel column
 UIHUDDIGITS EQU 7D20h ; cached tens/ones for each unchanged 32-bit score
@@ -42,17 +43,17 @@ UI_CONTROL:
         ORA A
         JZ UIMENUKEY
         LDA UICMD
-        MOV B,A
-        XRA A
-        STA UICMD
-        STA UISEL
-        STA UITOGGLE
-        MOV A,B
         CPI 2
+        RNZ
+        LDA CONSUMED
+        MOV B,A
+        LDA PENDING
+        CMP B
         RNZ
         XRA A
         STA UIMODE
         DI
+        STA UICMD
         CALL SOUND_SILENCE
         EI
         CALL UI_RESTOREPLAYERS
@@ -218,8 +219,14 @@ UICACHEINIT:
         LDA FRAMES
         STA LASTDRAW
         DI ; discard menu ticks and enable input publication atomically
+        XRA A
+        STA UISEL
+        STA UITOGGLE
         LDA PENDING
         STA CONSUMED
+        LDA KEYROWS+1
+        ANI 4
+        STA ESCHELD
         MVI A,1
         STA UIMODE
         EI

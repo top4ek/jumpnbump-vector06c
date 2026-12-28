@@ -152,6 +152,26 @@ IRQ:    PUSH PSW
         LHLD FRAMES
         INX H
         SHLD FRAMES
+        ; Freeze publication at the first Escape edge, even during a long
+        ; draw. MAIN can still finish every snapshot preceding this scan.
+        LDA UIMODE
+        ORA A
+        JZ IRQCLOCK
+        LDA KEYROWS+1
+        ANI 4
+        MOV B,A
+        LDA ESCHELD
+        CMP B
+        MOV A,B
+        STA ESCHELD
+        JNC IRQCHECKEND
+        MVI A,2
+        STA UICMD
+IRQCHECKEND:
+        LDA UICMD
+        CPI 2
+        JZ IRQEND
+IRQCLOCK:
         INC32(FRACTION,4418232)
 IRQ1:   CMP32(FRACTION,4107875)
         JM IRQEND
