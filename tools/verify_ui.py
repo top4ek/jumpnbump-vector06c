@@ -68,6 +68,33 @@ def main():
     print('PASS: visible startup menu, player count, layout, start and restart')
 
 
+def check_hud_damage(emu, logical_x):
+    left = logical_x * 256 // 352 + 2
+
+    def red(frame, top):
+        data = frame['pixels']
+        return {(x,y) for y in range(top,256) for x in range(left,left+8)
+                if data[(y*512+x*2)*4:(y*512+x*2)*4+3] == bytes(COLORS[0])}
+
+    baseline = red(emu.frame(), 248)
+    if logical_x == 31:
+        assert {x for x,y in baseline} == {24}, 'Expected only the last T right column'
+
+    def advance(action):
+        emu.request(47, dict(scancode=ENTER, action=action))
+        emu.frames(16)
+        return emu.frame()
+
+    entry = advance(1)
+    overlap = advance(0)
+    departure = advance(1)
+    restored = advance(0)
+    assert any(y < 248 for x,y in red(entry,244)), (left,'rabbit never entered')
+    assert red(entry,248) - baseline, (left,'rabbit did not overlap HUD')
+    assert baseline <= red(overlap,248), (left,'missing HUD strokes during overlap')
+    assert baseline - red(departure,248), (left,'departure did not expose damage')
+    assert red(restored,244) == baseline, (left,'missing HUD repair or stale rabbit')
+    return restored
 
 
 def score_fixture(initial_score=1233, restart=False, winner=0, hud_redraw_x=None,
@@ -77,14 +104,44 @@ def score_fixture(initial_score=1233, restart=False, winner=0, hud_redraw_x=None
     source = (ROOT/'src/game.asm').read_text()
     start = source.index('MAIN:')
     end = source.index('IRQ:',start)
-    redraw = f'''        SET32(STATES,{hud_redraw_x}*65536)
-        SET32(STATES+4,244*65536)
-        CALL RENDER
+    # Hold each picture until the host captures it. A full rotation gives
+    # player zero a turn regardless of the initial render cursor.
+    redraw = f'''        CALL WAITPRESS
+        SET32(STATES,{hud_redraw_x}*65536)
+        SET32(STATES+4,240*65536)
+        CALL ROTATEPLAYERS
+        CALL WAITRELEASE
         CALL UI_HUD
+        CALL WAITPRESS
         SET32(STATES,160*65536)
         SET32(STATES+4,16*65536)
-        CALL RENDER
+        CALL ROTATEPLAYERS
+        CALL WAITRELEASE
         CALL UI_HUD
+        DI
+        JMP UISCOREDONE
+ROTATEPLAYERS:
+        CALL RENDER
+        CALL RENDER
+        JMP RENDER
+WAITPRESS:
+        EI
+        HLT
+        DI
+        CALL SCANKEYS
+        LDA KEYROWS
+        ANI 4
+        JZ WAITPRESS
+        RET
+WAITRELEASE:
+        EI
+        HLT
+        DI
+        CALL SCANKEYS
+        LDA KEYROWS
+        ANI 4
+        JNZ WAITRELEASE
+        RET
 ''' if hud_redraw_x is not None else ''
     # Freeze matrix samples across the real score repaint and next dispatch.
     # Escape is sampled by the glyph painter, Enter by UI_CONTROL.
@@ -149,6 +206,8 @@ UISCOREDONE: HLT
         emu.frames(300)
         if pending_escape:
             assert not any(visible(emu,c) for c in COLORS[:2]), 'Enter displaced match Escape'
+        elif hud_redraw_x is not None:
+            frames.append((check_hud_damage(emu, hud_redraw_x), (initial_score+1)%100))
         else:
             frames.append((emu.frame(), (initial_score+1)%100))
         if restart:
