@@ -3,6 +3,7 @@ SOURCES = src/game.asm src/math.asm src/physics.asm src/keyboard.asm src/keymaps
 GAME_OUTPUTS = build/jumpnbump.rom build/jumpnbump.lst build/jumpnbump.elf
 
 .PHONY: all check check-startup check-input check-scene check-motion check-jump check-players check-render-edges check-reference check-interactions check-layouts check-ui check-animation profile-cost profile-budget capture run
+.PHONY: check-tiles
 all: $(GAME_OUTPUTS)
 	@size=$$(wc -c < "$<") || exit 1; \
 	limit=$$((0x6D00 - 0x0100)); \
@@ -28,6 +29,10 @@ build/arena-probe.rom: src/arena-probe.asm $(ASSETS)
 	v6asm src/arena-probe.asm -c i8080 -o $@ -l -g
 
 check: check-startup check-input check-scene check-motion check-jump check-players check-render-edges check-reference check-interactions check-layouts check-ui check-animation
+check: check-tiles
+
+check-tiles: build/level-tiles.lz build/level-tile-index.bin
+	python3 tools/check_tiles.py
 
 check-startup:
 	python3 tools/verify.py
