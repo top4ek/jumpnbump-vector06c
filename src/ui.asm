@@ -5,7 +5,7 @@
 PLAYERCOUNT EQU 7280h
 UIMODE EQU 7281h ; 0 menu, 1 match, 2 frozen results
 UIPREV EQU 7282h
-UICMD EQU 7283h ; 0 none, 1 Enter/start (menu only), 2 Escape/menu
+UICMD EQU 7283h ; 0 none, 1 Enter/start, 2 Escape/results or menu
 UITEMP EQU 7284h
 UIPLAYER EQU 7285h
 UISEL EQU 7286h ; newest queued player-count selection, or zero
@@ -149,8 +149,8 @@ UICAPSNAPSHOT:
         JZ UICAPESC
         ; Track held Enter in UIPREV, but never displace a match Escape.
         LDA UIMODE
-        ORA A
-        JNZ UICAPESC
+        CPI 1
+        JZ UICAPESC
         MVI A,1
         STA UICMD
 UICAPESC:
@@ -191,6 +191,7 @@ UI_START:
         CALL SOUND_SILENCE
         EI
         CALL UI_RESTOREMENU
+UI_NEWROUND:
         LXI H,STATES
         LXI D,INITIAL
         MVI B,96
@@ -223,6 +224,7 @@ UICACHEINIT:
         STA LASTDRAW
         DI ; discard menu ticks and enable input publication atomically
         XRA A
+        STA UICMD
         STA UISEL
         STA UITOGGLE
         LDA PENDING
