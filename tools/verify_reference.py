@@ -89,6 +89,13 @@ def main():
     check_case('ice',dict(x=272<<16,y=208<<16),[2]*20+[0]*20,[10,20,40],executable,mask)
     check_case('water',dict(x=48<<16,y=224<<16,water=1),[0]*20+[4]*10,[1,10,20,21,30],executable,mask)
     check_case('spring',dict(x=136<<16,y=208<<16),[0]*20,[1,2,8,20],executable,mask)
+    # Restored original-map boundaries: centre ice/earth, the bottom gap and
+    # the bottom spring launching across that gap.
+    check_case('center-ice',dict(x=176<<16,y=96<<16),[0]*50,[1,10,20,30,40],executable,mask)
+    check_case('center-ground',dict(x=208<<16,y=96<<16),[0]*50,[1,10,20,30,40],executable,mask)
+    check_case('gap-landing',dict(x=176<<16,y=192<<16),[0]*40,[1,5,10,20,30,40],executable,mask)
+    check_case('spring-gap-crossing',dict(x=128<<16,y=208<<16),[2]*50,
+               [1,10,15,20,30,40,50],executable,mask)
     print('PASS: exact displayed origins against extracted DOS C, with valid live poses; no DOS runtime or scheduler proof')
 
 if __name__=='__main__':

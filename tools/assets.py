@@ -3,6 +3,7 @@
 from pathlib import Path
 from zipfile import ZipFile
 import hashlib
+import re
 import struct
 from color_assets import convert_background, tile_assets
 
@@ -17,44 +18,45 @@ def original():
         raise ValueError("Original archive SHA256 mismatch")
     with ZipFile(archive) as z:
         data = z.read("JUMPBUMP.DAT")
-    entries = {}
+        source_main = z.read("MAIN.C")
+    entries = {"MAIN.C": source_main}
     count, = struct.unpack_from("<I", data)
     for index in range(count):
         name, offset, size = struct.unpack_from("<12sII", data, 4 + index * 20)
         if offset + size > len(data):
             raise ValueError("DAT entry outside archive")
         key = name.rstrip(b"\0").decode("ascii")
-        if key in ("rabbit.gob", "level.pcx"):
+        if key in ("rabbit.gob", "level.pcx", "levelmap.txt", "objects.gob"):
             entries[key] = data[offset:offset + size]
     return entries
 
 
-# Original Vector arena. Air, ground, water, ice, spring in physics ID order.
-MATERIALS = ".#~=*"
-ARENA = (
-    "......................",
-    ".................####.",
-    "..#######.............",
-    "......................",
-    "......................",
-    ".........###..........",
-    ".............#####....",
-    "###...................",
-    "......##..............",
-    "...................###",
-    "..........===.........",
-    "...####...............",
-    "......................",
-    "##....................",
-    "##~~~~~#**##....=====#",
-    "######################",
-)
+def source_level(entries):
+    """Return the original 22x16 arena for the Vector collision grid and art.
+
+    DOS read_level() overwrites the initializer with the DAT. For the Vector
+    version use the initializer's rows 9..11 to match the island in level.pcx,
+    retaining the DAT spring, gap and floor below.
+    """
+    cells = [value - 48 for value in entries["levelmap.txt"] if 48 <= value <= 52]
+    if len(cells) != 22 * 16:
+        raise ValueError("Expected the DAT 22x16 levelmap")
+    rows = [cells[row * 22:(row + 1) * 22] for row in range(16)]
+    initializer = re.search(
+        rb"char ban_map\[17\]\[22\]\s*=\s*\{(.*?)\};",
+        entries["MAIN.C"], re.S)
+    if initializer is None:
+        raise ValueError("Missing MAIN.C ban_map initializer")
+    source_cells = [int(value) for value in re.findall(rb"\d+", initializer[1])]
+    if len(source_cells) != 22 * 16:
+        raise ValueError("Expected 22x16 source ban_map initializer")
+    for y in (9, 10, 11):
+        rows[y] = source_cells[y * 22:(y + 1) * 22]
+    return rows
 
 
-def level():
-    if len(ARENA) != 16 or any(len(row) != 22 for row in ARENA):
-        raise ValueError("Expected 22x16 arena")
-    return [[MATERIALS.index(cell) for cell in row] for row in ARENA]
+def level(entries=None):
+    return source_level(original() if entries is None else entries)
 
 
 def silhouette(entries):
@@ -186,7 +188,7 @@ def ui_fonts():
 
 def main():
     entries = original()
-    tilemap = level()
+    tilemap = source_level(entries)
     rabbit = silhouette(entries)
     masks = bytearray()
     for shift in range(8):
@@ -214,7 +216,7 @@ def main():
                 visible = (x + y) % 6 < 3 or y % 16 == 15
             mono[y * 256 + x] = 8 if visible else 0
     (build / "level-mono.rle").write_bytes(rle(planes(mono)))
-    pixels, palette = convert_background(tilemap)
+    pixels, palette = convert_background(tilemap, entries)
     tiles, tile_index = tile_assets(pixels)
     (build / "level-tiles.lz").write_bytes(tiles)
     (build / "level-tile-index.bin").write_bytes(tile_index)

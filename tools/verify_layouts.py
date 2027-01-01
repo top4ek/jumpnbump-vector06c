@@ -83,21 +83,29 @@ def check_menu(count, layout):
         assert start['pixels'][title_rows] != title, (count, layout, 'start')
         assert not any(visible(emu, color) for color in COLORS[count:]), (count, layout, 'inactive player')
         keys(emu, right, True)
-        emu.frames(10)
+        # Move right until every player has settled on a platform with enough
+        # headroom to observe an upward jump step before any top clipping.
+        emu.frames(75)
         running = positions(emu, count)
         for color, (x, *_) in zip(COLORS, running):
             assert x > bounds(start, color)[0] + 2, (count, layout, color, 'right')
 
-        # JIFFY starts near the top and quickly leaves the screen. Observe
-        # each round-robin draw before clipping hides the whole silhouette.
         keys(emu, jump, True)
         rising = set()
         try:
-            for _ in range(7):
+            for _ in range(12):
                 emu.frames(1)
                 frame = emu.frame()
                 for color, (_, y, *_) in zip(COLORS, running):
-                    if color not in rising and bounds(frame, color)[1] <= y - 3:
+                    if color in rising:
+                        continue
+                    try:
+                        top = bounds(frame, color)[1]
+                    except AssertionError:
+                        # A missing silhouette is never evidence of movement;
+                        # the player must have shown an upward step first.
+                        continue
+                    if top <= y - 3:
                         rising.add(color)
                 if len(rising) == count:
                     break
