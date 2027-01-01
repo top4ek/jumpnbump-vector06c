@@ -4,6 +4,9 @@ Game tiles are vertical 8x32 strips: 96 bytes B0/B1/B2, top-down rows.
 They match video byte columns and avoid splitting short dirty rectangles
 at 16-row boundaries. The fullcolor probe retains its 16x16, 128-byte tiles.
 """
+from io import BytesIO
+import struct
+from PIL import Image
 # Pack sky/grass, rocks and soil so entire material strips often have one
 # zero mutable plane. Foreground indices still expose codes 0..3 for B2=0/1.
 # Original sky #006FD7 rounds to stock Vector #0060C0; water stays darker.
@@ -96,65 +99,176 @@ ICE = 3
 WATER = 7
 
 
-def convert_background(tilemap):
-    """Paint the collision grid with original procedural textures."""
-    pixels = bytearray(256 * 256)
-    # Two decorative firs in the lower cavern. Paint terrain over the trees.
-    for cx, base, height in ((182, 224, 28), (130, 240, 20)):
-        for dy in range(height):
-            y = base - height + dy
-            width = 1 if dy >= height - 5 else dy // 6 + dy % 8 // 2
-            for dx in range(-width, width + 1):
-                if abs(dx) <= 1 and dy >= height // 2:
-                    color = SOIL_LIGHT if dx < 0 else SOIL_DARK
-                else:
-                    color = GRASS if dx <= 0 or dy % 8 < 6 else ROCK_DARK
-                pixels[y * 256 + cx + dx] = color
+GAME_COLORS = tuple(rgb(color) for color in GAME_PALETTE[:8])
 
-    for y in range(256):
-        for x in range(256):
-            pos = y * 256 + x
-            source_x = x * 352 // 256
-            tile = tilemap[y // 16][source_x // 16]
-            local_x, local_y = source_x % 16, y % 16
 
-            if tile == 2:
-                # Recessed pool: bright broken crests over the plain dark sky.
-                color = WATER if y % 8 == 0 and (x + y // 8) % 9 < 5 else SKY
-            elif tile == 4:
-                # Plate and zig-zag coil, confined to the existing spring cell.
-                coil = (local_y // 2) % 4
-                zig = 4 + 2 * min(coil, 3 - coil)
-                if local_y < 2:
-                    color = ROCK_LIGHT
-                elif abs(local_x - zig) < 2:
-                    color = ROCK_DARK
-                else:
-                    color = SKY
-            elif tile == 3:
-                # Diagonal glints below a continuous skating surface.
-                color = SKY if local_y > 2 and (x + y) % 13 == 0 else ICE
-            elif tile == 1:
-                row = y // 16
-                exposed = not row or tilemap[row - 1][source_x // 16] == 0
-                if exposed and local_y < 5 + (x * 3 % 4):
-                    color = GRASS
-                elif row < 6:
-                    # Faceted stone above the soil line.
-                    ridge = abs((x + y // 4) % 12 - 6)
-                    color = ROCK_LIGHT if ridge + y % 8 < 7 else ROCK_DARK
-                else:
-                    vein = (y + abs(x % 16 - 8) // 3) % 8
-                    color = SOIL_LIGHT if vein < 3 else SOIL_DARK
+def _nearest(pixel, choices=range(8)):
+    return min(choices, key=lambda index: sum(
+        (pixel[channel] - GAME_COLORS[index][channel]) ** 2 for channel in range(3)))
+
+
+def _palette_lut(palette, choices=range(8)):
+    """Precompute each indexed source palette entry's nearest game color."""
+    choices = tuple(choices)
+    return tuple(_nearest(tuple(palette[i:i + 3]), choices)
+                 for i in range(0, len(palette), 3))
+
+
+def _background_lut(palette):
+    """Map PCX indices to game colors, folding dark cast shadows into sky.
+
+    The PCX uses dark blue/teal shadows under platforms that have no matching
+    RGB332 entry; plain nearest-color matching turns them into gray rock
+    fragments, so those shadow tones are removed into the sky instead.
+    """
+    lut = []
+    for i in range(0, len(palette), 3):
+        red, green, blue = palette[i:i + 3]
+        if blue > red + 15 and green > red + 15 and green < 80 and red < 32:
+            lut.append(SKY)
+        else:
+            lut.append(_nearest((red, green, blue)))
+    return tuple(lut)
+
+
+SPRING_COLORS = {
+    ROCK_DARK: ROCK_DARK,
+    SOIL_DARK: ROCK_DARK,
+    ROCK_LIGHT: ROCK_LIGHT,
+    SOIL_LIGHT: ICE,
+}
+
+
+def _spring_sprite(objects_gob, palette):
+    """Decode the original resting spring object (OBJ_ANIM_SPRING frame 5)."""
+    offset, = struct.unpack_from("<I", objects_gob, 2 + 5 * 4)
+    width, height, hotspot_x, hotspot_y = struct.unpack_from("<HHhh", objects_gob, offset)
+    raw = objects_gob[offset + 8:offset + 8 + width * height]
+    lut = _palette_lut(palette, (ROCK_DARK, SOIL_DARK, ROCK_LIGHT, SOIL_LIGHT))
+    rows = []
+    for y in range(height):
+        row = []
+        for x in range(width):
+            value = raw[y * width + x]
+            if value == 0:
+                row.append(None)
+            elif value == 79:
+                row.append(ROCK_DARK)
             else:
+                row.append(SPRING_COLORS[lut[value]])
+        rows.append(row)
+    return width, height, hotspot_x, hotspot_y, rows
+
+
+def convert_background(tilemap, entries):
+    """Adapt level.pcx and original spring sprites to the 8-color Vector arena.
+
+    Collision and visible material edges come from the target tilemap (the
+    source-derived levelmap plus the runtime guard row). PCX shading supplies
+    the terrain, grass, rock, trees and background details; water, ice and
+    springs are repainted where the source surface differs from the PCX art.
+    """
+    source_image = Image.open(BytesIO(entries["level.pcx"]))
+    palette = source_image.getpalette()
+    source_width = source_image.width
+    source_raw = source_image.tobytes()
+    lut = _background_lut(palette)
+    floor_lut = _palette_lut(palette, (ROCK_DARK, SOIL_DARK, ROCK_LIGHT, SOIL_LIGHT))
+    spring_width, spring_height, spring_hotspot_x, spring_hotspot_y, spring = (
+        _spring_sprite(entries["objects.gob"], palette))
+
+    # Project each of the 256 display columns into the 352-pixel playfield
+    # once; quantization and material repainting must use the same grid.
+    projection = []
+    for x in range(256):
+        source_x = x * 352 // 256
+        projection.append((source_x, source_x // 16, source_x % 16))
+
+    base = [[0] * 256 for _ in range(256)]
+    for y in range(256):
+        row = base[y]
+        source_row = y * source_width
+        for x, (source_x, _, _) in enumerate(projection):
+            row[x] = lut[source_raw[source_row + source_x]]
+
+    # Remove isolated one-pixel PCX dithering so the 8x32 LZ tiles fit the
+    # remaining ROM budget while preserving silhouettes and larger details.
+    for _ in range(3):
+        cleaned = [row[:] for row in base]
+        for y in range(1, 255):
+            for x in range(1, 255):
+                counts = [0] * 8
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        counts[base[y + dy][x + dx]] += 1
+                majority = max(range(8), key=counts.__getitem__)
+                if counts[majority] >= 5 and base[y][x] != majority:
+                    cleaned[y][x] = majority
+        base = cleaned
+
+    # Render original spring objects once across the logical playfield so
+    # their hotspot offset and taller-than-one-tile coil are not clipped by
+    # a single tile cell.
+    spring_overlay = {}
+    for cy in range(16):
+        for cx in range(22):
+            if tilemap[cy][cx] != 4:
                 continue
-            pixels[pos] = color
-    # UI_SMALL restores B1:B0 to 10 and leaves the soil texture in B2.
+            left = cx * 16 - spring_hotspot_x
+            top = cy * 16 - spring_hotspot_y
+            for dy in range(spring_height):
+                for dx in range(spring_width):
+                    pixel = spring[dy][dx]
+                    if pixel is not None:
+                        spring_overlay[(left + dx, top + dy)] = pixel
+
+    pixels = bytearray(256 * 256)
+    for y in range(256):
+        cy = y // 16
+        source_row = y * source_width
+        for x, (source_x, cx, local_x) in enumerate(projection):
+            material = tilemap[cy][cx]
+            base_color = base[y][x]
+            source_index = source_raw[source_row + source_x]
+            local_y = y % 16
+            overlay = spring_overlay.get((source_x, y))
+            if overlay is not None:
+                color = overlay
+            elif y >= 248:
+                # UI_SMALL restores B1:B0=10 and leaves soil in B2.
+                if base_color in (SOIL_DARK, SOIL_LIGHT):
+                    color = base_color
+                else:
+                    quantized = lut[source_index]
+                    if quantized in (SOIL_DARK, SOIL_LIGHT):
+                        color = quantized
+                    else:
+                        source = palette[source_index * 3:source_index * 3 + 3]
+                        luminance = (source[0] * 3 + source[1] * 6 + source[2]) // 10
+                        color = SOIL_LIGHT if luminance >= 90 else SOIL_DARK
+            elif material == 2:
+                above = tilemap[cy - 1][cx] if cy > 0 else 0
+                crest = above != 2 and (
+                    (local_y == 0 and (local_x // 2 + cx) % 3 != 1)
+                    or (local_y == 1 and local_x % 4 < 2))
+                color = ICE if crest else WATER
+            elif material == 3:
+                if (local_x + local_y) % 11 == 0 or (local_x - local_y) % 13 == 0:
+                    color = SKY
+                elif local_x % 8 == 0 and local_y % 4 == 0:
+                    color = WATER
+                else:
+                    color = ICE
+            elif material == 1 and cy == 15 and cx < 8:
+                # DAT bottom row is solid floor even where the PCX paints water.
+                color = base_color if base_color in (1, 2, 5, 6) else floor_lut[source_index]
+            else:
+                color = base_color
+            pixels[y * 256 + x] = color
+
     if any(color not in (2, 6) for color in pixels[248 * 256:]):
         raise ValueError("HUD background requires palette indices 2 and 6")
     return bytes(pixels), GAME_PALETTE
-
-
 
 def tile_assets(pixels):
     """Return deduplicated tile LZ and 256 little-endian uint16 offsets.

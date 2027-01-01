@@ -5,11 +5,28 @@ import subprocess
 from emulator import Emulator
 from verify_motion import bounds
 from assets import animation_silhouette
+from color_assets import GAME_PALETTE, GRASS, ICE, ROCK_DARK, ROCK_LIGHT, SKY, WATER, rgb
 ROOT = Path(__file__).resolve().parents[1]
 COLORS = [(224,0,0),(224,224,0),(224,0,192)]
 
 
-def fixture(players, final=None, reveal_background=False, background=None, visual=None, final_visual=None, trail=None):
+def _vram_indices(emulator, points):
+    result = {}
+    for x, y in points:
+        mask = 128 >> (x % 8)
+        offset = (x // 8) * 256 + 255 - y
+        index = 0
+        for bit, base in enumerate((0xE000, 0xC000, 0xA000)):
+            byte = emulator.request(93, {'addr': base + offset, 'len': 1})['data'][0]
+            if byte & mask:
+                index |= 1 << bit
+        sprite = bool(emulator.request(
+            93, {'addr': 0x8000 + offset, 'len': 1})['data'][0] & mask)
+        result[(x, y)] = (index, sprite)
+    return result
+
+
+def fixture(players, final=None, reveal_background=False, background=None, visual=None, final_visual=None, trail=None, sample_pixels=()):
     source = (ROOT/'src/game.asm').read_text()
     source = source.replace('        CALL UI_INIT', '        MVI A,3\n        STA PLAYERCOUNT\n        MVI A,1\n        STA UIMODE\n        CALL RENDER', 1)
     def move(snapshot):
@@ -67,7 +84,10 @@ def fixture(players, final=None, reveal_background=False, background=None, visua
         with Emulator(rom) as emulator:
             # Wait for cold full-screen tile decode and a complete dirty blit.
             emulator.frames(300)
-            return emulator.frame()
+            frame = emulator.frame()
+            if sample_pixels:
+                return frame, _vram_indices(emulator, sample_pixels)
+            return frame
     finally:
         path.unlink(missing_ok=True)
 
@@ -102,19 +122,56 @@ def reference(players, background=None, visual=None, reveal_background=False):
     return b''.join(bytes((*rgb,255))*2 for rgb in pixels)
 
 
+def check_production_spring():
+    """The shipping ROM must show the restored spring at its trigger edge."""
+    with Emulator(ROOT / 'build/jumpnbump.rom') as emulator:
+        emulator.start_match()
+        frame = emulator.frame()
+        indices = _vram_indices(emulator, [(x, y) for y in (222, 224)
+                                            for x in range(105, 117)])
+    def pixel(x, y):
+        offset = (y * 512 + x * 2) * 4
+        return tuple(frame['pixels'][offset:offset + 3])
+    # Logical x=144..160 projects to display columns 105..116. The spring
+    # coil must be visible above the trigger surface, not clipped to one tile.
+    assert all(indices[(x, 224)] == (ICE, False) for x in range(105, 115)), (
+        'Spring trigger edge must show the bright coil across its surface', indices)
+    assert all(indices[(x, 222)] == (ICE, False) for x in range(107, 115)), (
+        'Spring coil must extend above the trigger cell', indices)
+    assert pixel(110, 224) == rgb(GAME_PALETTE[ICE]), (
+        'Production frame spring edge color must match the ice/coil index',
+        pixel(110, 224))
+
+
 def main():
     ordinary=[(160,16,0,0,0),(224,80,0,0,0),(80,112,0,0,0)]
-    frame = fixture(ordinary)['pixels']
+    frame, vram = fixture(ordinary, sample_pixels=[
+        (190,225), (8,2), (145,16), (35,0), (60,230)])
+    frame = frame['pixels']
     def pixel(x,y):
         offset = (y*512+x*2)*4
         return tuple(frame[offset:offset+3])
-    ice, rock, grass, sky = pixel(130,165), pixel(130,88), pixel(180,100), pixel(80,6)
+    ice, rock, grass, sky = pixel(190,225), pixel(8,2), pixel(145,16), pixel(35,0)
+    water = pixel(60,230)
     assert ice[1] > ice[0] and ice[2] > ice[0] and rock[0] == rock[1] == rock[2], 'Ice must be cyan and rock neutral gray, never the same material color'
-    assert grass[1] > max(grass[0],grass[2]) and len({ice,rock,grass,sky}) == 4, 'Ice, rock, grass and sky must remain distinguishable'
+    assert grass[1] > max(grass[0],grass[2]) and len({ice,rock,grass,sky,water}) == 5, 'Ice, water, rock, grass and sky must remain distinguishable'
+    # Record the sampled bitplane indices separately from displayed RGB: an
+    # index change paired with a palette remap must not pass as the same art.
+    assert vram[(60,230)] == (WATER, False), 'DAT water cells must use the dark water bitplane index'
+    assert vram[(190,225)][0] == ICE, 'DAT ice cells must use the ice bitplane index'
+    assert vram[(145,16)][0] == GRASS, 'Grass surface must use the grass bitplane index'
+    assert vram[(35,0)][0] == SKY, 'Open sky must use the sky bitplane index'
+    assert vram[(8,2)][0] in (ROCK_DARK, ROCK_LIGHT), 'Rock must use a rock bitplane index'
+    assert water == (0,32,192), 'DAT water cells must display the dark water RGB'
     assert sky == (0,96,192), 'Original #006FD7 sky must use the nearest stock RGB332 #0060C0'
     background = fixture(ordinary, reveal_background=True)['pixels']
     assert background == reference([], reveal_background=True), 'Rabbit composition must preserve B2'
-    assert pixel(182,200) != sky and pixel(130,226) != sky, 'Branching tree and small foreground tree must remain visible'
+    assert pixel(98,222) == rgb(GAME_PALETTE[GRASS]), (
+        'Tree foliage above the bottom water must not be erased by adjacent air')
+    assert pixel(130,226) != sky, 'Foreground tree trunk detail must remain visible'
+    assert pixel(185,116) == sky, (
+        'PCX dark cast shadows must not quantize into stale gray fragments')
+    check_production_spring()
     for name,initial,final in [
         ('fully offscreen left', [(-40,224,0,0,0)]+ordinary[1:], None),
         ('fully offscreen right', [(360,224,0,0,0)]+ordinary[1:], None),
