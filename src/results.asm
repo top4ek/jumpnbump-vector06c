@@ -7,8 +7,14 @@ RESCOL EQU UICACHE+7
 
 RESULT_CONTROL:
         LDA UICMD
-        CPI 2
-        RNZ
+        ORA A
+        RZ
+        CPI 1
+        JNZ RESSETUP
+        LXI H,RESSTRIPS
+        CALL UIRESTMENU
+        JMP UI_NEWROUND
+RESSETUP:
         XRA A
         STA UICMD
         STA UIMODE
@@ -47,7 +53,7 @@ RESWINNER:
         CALL RESNAME
 RESHEAD:
         LXI H,RESMENU
-        MVI B,11
+        MVI B,5
         MVI C,224
         CALL UI_STRING
         XRA A
@@ -242,8 +248,8 @@ RESLABEL: .db 32,32,32,32,32,32,58,32
 RESBLANK: .db 32,32,32,32,32,32,32,32,32,32,0
 RESWIN: .db 87,73,78,78,69,82,58,0
 RESDRAW: .db 68,82,65,87,0
-RESMENU: .db 69,83,67,58,32,77,69,78,85,0
+RESMENU: .db 69,78,84,69,82,58,32,80,76,65,89,32,32,69,83,67,58,32,77,69,78,85,0
 RESSTRIPS:
-        .db 9,24,13,5,56,26,11,224,9
+        .db 9,24,13,5,56,26,5,224,22
         .db 6,80,18,0,92,32,6,124,18,0,136,32
         .db 6,168,18,0,180,32,255

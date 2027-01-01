@@ -3,7 +3,8 @@ from struct import pack
 import subprocess
 from assets import ui_fonts
 from capture import save, ROOT
-from emulator import Emulator
+from emulator import ENTER, ESCAPE, TAB, Emulator
+from verify_ui import press
 
 NAMES = ('DOTT', 'JIFFY', 'FIZZ')
 FONT, INDEX, _, _ = ui_fonts()
@@ -28,7 +29,8 @@ def check(case, count, matrix):
         MVI A,2
         STA UICMD
         CALL UI_CONTROL
-FINISHED: HLT
+FINISHED: CALL UI_CONTROL
+        HLT
         JMP FINISHED
 FROZEN: .db {','.join(map(str,frozen))}
 ''' + source[source.index('IRQ:'):]
@@ -47,6 +49,11 @@ FROZEN: .db {','.join(map(str,frozen))}
             for x,y in ((27,56),(6,168),(31,92),(31,136)):
                 addr = 0x8000 + 256*x + 248-y
                 assert not any(emu.request(93,{'addr':addr,'len':8})['data']), case
+        if any(matrix):
+            press(emu, ENTER)
+            emu.frames(100)
+            data = emu.request(93,{'addr':0x7300,'len':52})['data']
+            assert not any(data[:12]) and not any(data[16:]), case
 
     def text(x, y, label):
         for col, char in enumerate(label, x):
@@ -56,6 +63,7 @@ FROZEN: .db {','.join(map(str,frozen))}
                 bits = sum((pixels[start+dx*8] == 224) << (7-dx) for dx in range(8))
                 assert bits == row, (case,label,col,dy,bits,row)
 
+    text(5,224,'ENTER: PLAY  ESC: MENU')
     active = scores[:count]
     best = max(active)
     if active.count(best) == 1:
@@ -73,7 +81,40 @@ FROZEN: .db {','.join(map(str,frozen))}
     print('PASS: frozen results', case, active)
 
 
+def replay(count, layout):
+    with Emulator(ROOT/'build/jumpnbump.rom') as emu:
+        def held(key, mode):
+            emu.request(47, dict(scancode=key, action=1))
+            emu.frames(120)
+            assert list(emu.request(93, dict(addr=0x7280, len=2))['data']) == [count, mode]
+            assert emu.request(93, dict(addr=0x706f, len=1))['data'][0] == layout
+            emu.request(47, dict(scancode=key, action=0))
+            emu.frames(8)
+
+        emu.frames(120)
+        press(emu, ord(str(count)))
+        if layout:
+            press(emu, TAB)
+        menu = emu.frame()['pixels']
+        held(ENTER, 1)
+        spawn = emu.frame()['pixels']
+        for _ in range(2):
+            press(emu, ord('W' if layout else 'D'))
+            assert emu.frame()['pixels'] != spawn
+            held(ESCAPE, 2)
+            held(ENTER, 1)
+            assert emu.frame()['pixels'] == spawn, (count, layout, 'rematch')
+            held(ESCAPE, 2)
+            held(ESCAPE, 0)
+            assert emu.frame()['pixels'] == menu, (count, layout, 'setup')
+            held(ENTER, 1)
+        print('PASS: two rematches and setup returns', count, layout)
+
+
 if __name__ == '__main__':
+    for count in (2, 3):
+        for layout in (0, 1):
+            replay(count, layout)
     check('two', 2, (0,101,0, 99,0,0, 999,0,0))
     check('zero', 2, (0,)*9)
     check('three', 3, (0,1,3, 4,0,2, 2,3,0))
